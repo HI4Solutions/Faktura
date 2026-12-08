@@ -2,6 +2,7 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { lagApi } from "../src/api.js";
 import { en, somSystem } from "../src/db.js";
+import { iDag } from "../src/regler.js";
 import { settLokalOppgavekjorer } from "../src/tjenester.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("Gjenta fakturaen", () => {
@@ -67,7 +68,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Gjenta fakturaen", () => {
     // Neste faktura fra gjentakelsen har samme beløp, notat og avsender.
     const neste = await somSystem((db) => en(db, "select faktura.lag_fra_gjentakelse($1) as id", [g.id]));
     const nf = (await kall("GET", `/api/org/${org}/fakturaer/${neste!.id}`)).data;
-    expect([nf.kommentar, nf.avsender, nf.kopi_til, nf.forfallsdato]).toEqual(["Husleie for leilighet 2B", "innehaver", ["regnskap@test.no"], "2026-11-20"]);
+    // Forfallsdatoen er neste forfall, men aldri før i dag (lag_fra_gjentakelse).
+    const forfall = ["2026-11-20", iDag()].sort().at(-1);
+    expect([nf.kommentar, nf.avsender, nf.kopi_til, nf.forfallsdato]).toEqual(["Husleie for leilighet 2B", "innehaver", ["regnskap@test.no"], forfall]);
     const fra = await kall("POST", `/api/org/${org}/fakturaer/${neste!.id}/utsted`, { send_epost: false });
     expect(Number(fra.data.sum_inkl_mva)).toBe(Number(u.sum_inkl_mva));
     expect((await gjentakelser()).length).toBe(1); // fakturaen fra gjentakelsen lager ikke en ny

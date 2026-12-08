@@ -37,7 +37,7 @@ har sertifikat (`CERT_ACTIVE`), og `hosting_sider` hvilken side hvert domene lig
 | `app` | CNAME | `hi4-faktura-prod-app.web.app` (sjekk mot `dns_for_domener`) |
 
 Leverandørens egne A-oppføringer (standardsiden) er slått av. MX-oppføringen gjelder e-post til
-domenet og skal stå.
+domenet og skal peke til en e-posttjeneste, ikke være `0 .` (se under).
 
 ### E-post fra domenet (SPF, DKIM og DMARC)
 
@@ -56,9 +56,10 @@ søppelposten når den mangler:
 E-post fra Resend består kontrollen: DKIM-signaturen gjelder `adminkonsoll.no`, og returadressen
 (Return-Path) er på `rsend.adminkonsoll.no`, som regnes som samme domene med `aspf=r`. Med `p=none`
 stoppes ingenting ennå; mottakerne sender bare daglige rapporter (XML) til adressen i `rua`, som må
-kunne ta imot e-post. Plattform → Drift → E-post viser om DKIM-nøkkelen og DMARC-oppføringen står i
-DNS for avsenderadressen og reserveadressen (`server/src/epostDns.ts`), og hvilken oppføring som
-mangler. I Cloud Shell: `dig +short TXT _dmarc.adminkonsoll.no`.
+kunne ta imot e-post. Plattform → Drift → E-post viser om DKIM-nøkkelen, DMARC-oppføringen og MX
+står i DNS for avsenderadressen og reserveadressen (`server/src/epostDns.ts`), hvilken oppføring
+som mangler, og hvilke DMARC-oppføringer som står der når det er mer enn én. I Cloud Shell:
+`dig +short TXT _dmarc.adminkonsoll.no` og `dig +short MX adminkonsoll.no`.
 
 **Status 01.11.2026:** DMARC-oppføringen mangler. Hodene i en e-post fra `post@adminkonsoll.no`
 til Gmail viser `dkim=pass` (adminkonsoll.no, nøkkelen `resend`) og `spf=pass`
@@ -66,6 +67,17 @@ til Gmail viser `dkim=pass` (adminkonsoll.no, nøkkelen `resend`) og `spf=pass`
 søppelposten med «We can't verify this email came from the sender». Legg inn oppføringen over hos
 domeneleverandøren; Drift viser ✓ når den er på plass. Den som har fått e-post i søppelposten, kan
 trykke «Ikke søppelpost», så lærer Outlook avsenderen.
+
+**Status 08.12.2026:** `_dmarc.adminkonsoll.no` har to DMARC-oppføringer, den over og
+`v=DMARC1; p=none;`. Med to er det det samme som ingen (RFC 7489, 6.6.3): en e-post fra
+`post@adminkonsoll.no` til Gmail 06.12 har fortsatt bare `dkim=pass` og `spf=pass`, uten
+DMARC-resultat. Slett `v=DMARC1; p=none;` hos one.com og behold den med `rua`; da viser Gmail
+`dmarc=pass`, og Drift viser ✓ i stedet for «2 oppføringer». I tillegg har `adminkonsoll.no`
+MX-oppføringen `0 .` («null MX», RFC 7505): domenet tar ikke imot e-post. Svar til
+`post@adminkonsoll.no` og DMARC-rapportene til adressen i `rua` kommer da ikke fram, og en avsender
+som ikke kan få svar, ser mindre til å stole på. Slå på e-post for domenet hos one.com (for eksempel
+en videresending av `post@adminkonsoll.no` til en innboks som leses), så MX-oppføringen peker til
+e-posttjenesten. Drift viser MX-oppføringen for avsenderdomenet ved siden av DKIM og DMARC.
 
 E-postene sendes som hele HTML-dokumenter (språk, tegnsett og emnet som tittel,
 `heltDokument` i `server/src/tjenester.ts`), med en ren tekstdel ved siden av; et løst

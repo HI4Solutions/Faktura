@@ -38,6 +38,11 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
     });
     return { status: r.status, data: (await r.json().catch(() => null)) as any, headers: r.headers };
   };
+  // Enhetsregisteret: ett foretak; de andre numrene finnes ikke.
+  const brregTest = async (nr: string): Promise<Enhet> => {
+    if (nr !== "315000300") throw Object.assign(new Error("Fant ikke organisasjonsnummeret i Enhetsregisteret"), { status: 404 });
+    return { orgnr: nr, navn: "Registrering Test AS", adresse: "Testveien 1", postnr: "0150", poststed: "OSLO" } as Enhet;
+  };
   const eposter = (til: string) => ko.filter((o): o is Extract<Oppgave, { type: "epost" }> => o.type === "epost" && o.til.includes(til));
   const tilAdmin = (om: string) => eposter("konto-admin@server.test").filter((e) => e.tekst.includes(om));
 
@@ -46,11 +51,7 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
       ko.push(o);
     });
     config.adminEposter.push("konto-admin@server.test");
-    // Enhetsregisteret: ett foretak; de andre numrene finnes ikke.
-    settBrreg(async (nr) => {
-      if (nr !== "315000300") throw Object.assign(new Error("Fant ikke organisasjonsnummeret i Enhetsregisteret"), { status: 404 });
-      return { orgnr: nr, navn: "Registrering Test AS", adresse: "Testveien 1", postnr: "0150", poststed: "OSLO" } as Enhet;
-    });
+    settBrreg(brregTest);
   });
 
   it("modulene kan hentes uten innlogging", async () => {
@@ -172,34 +173,96 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
     expect(venter.find((v: any) => v.epost === "pia.konto@server.test")).toMatchObject({ registrert_som: "person", oppgitt_orgnr: null });
     expect(venter.find((v: any) => v.epost === "nina.konto@server.test")).toMatchObject({ registrert_som: null });
 
-    // Etter godkjenningen endres det ikke; den første organisasjonen fylles ut fra det.
+    // Etter godkjenningen endres det ikke; organisasjonen er lagt inn for brukeren (under).
     const id = venter.find((v: any) => v.epost === "olga.konto@server.test").id;
     expect((await kall("POST", `/api/admin/brukere/${id}/godkjenning`, admin, { godkjent: true })).data).toMatchObject({
       status: "godkjent",
       godkjent_orgnr: "315000300",
+      organisasjon: { navn: "Registrering Test AS", orgnr: "315000300" },
+      organisasjon_merknad: null,
     });
     expect((await kall("PATCH", "/api/meg", olga, { registrert_som: "person" })).data.error).toBe("Kontoen er alt behandlet");
     expect((await kall("GET", "/api/meg", olga)).data.bruker).toMatchObject({ status: "godkjent", registrert_som: "organisasjon", oppgitt_orgnr: "315000300" });
   });
 
-  it("én godkjenning: organisasjonen kontoen ble godkjent med, er verifisert når brukeren lager den", async () => {
-    // Forespørselen sa at organisasjonen blir verifisert, og e-posten til brukeren sier det samme.
-    expect(tilAdmin("olga.konto@server.test")[0]!.tekst).toContain("Godkjenner du kontoen, er organisasjonen også verifisert");
+  it("én godkjenning: organisasjonen kontoen ble godkjent med, legges inn for brukeren, verifisert", async () => {
+    // Forespørselen sa det, og e-posten til brukeren sier det samme.
+    expect(tilAdmin("olga.konto@server.test")[0]!.tekst).toContain("Godkjenner du kontoen, legges organisasjonen inn for brukeren, ferdig verifisert");
     expect(tilAdmin("pia.konto@server.test")[0]!.tekst).not.toContain("verifisert");
     const e = eposter("olga.konto@server.test").at(-1)!;
     expect(e.emne).toBe("Kontoen din i Admin Konsoll er godkjent");
-    expect(e.tekst).toContain("Registrering Test AS (org.nr. 315 000 300) er godkjent samtidig.");
-    // Organisasjonen er verifisert med en gang, uten grensene for nye organisasjoner, og appen
-    // ber ikke om verifisering.
-    const org = (await kall("POST", "/api/organisasjoner", olga, { navn: "Registrering Test AS", orgnr: "315000300" })).data;
-    expect(org).toMatchObject({ verifisering: "verifisert", verifisert_metode: "kontogodkjenning", maks_fakturaer_mnd: null, maks_belop_mnd: null });
-    expect((await kall("GET", "/api/meg", olga)).data.organisasjoner.find((o: any) => o.id === org.id)).toMatchObject({ verifisering: "verifisert" });
-    expect((await kall("GET", `/api/org/${org.id}/verifisering`, olga)).data).toMatchObject({ verifisering: "verifisert", verifisert_metode: "kontogodkjenning" });
-    // Plattformadministratoren ser hvordan den ble verifisert.
-    expect((await kall("GET", "/api/admin/organisasjoner", admin)).data.find((o: any) => o.id === org.id)).toMatchObject({
+    expect(e.tekst).toContain("Registrering Test AS (org.nr. 315 000 300) er lagt inn for deg og er verifisert.");
+    // Olga skriver ikke inn nummeret på nytt: hun er eier av organisasjonen, med navnet og adressen
+    // fra Enhetsregisteret og modulene hun ba om, verifisert med en gang og uten grensene for nye
+    // organisasjoner. Appen ber henne bare godta vilkårene.
+    const meg = (await kall("GET", "/api/meg", olga)).data;
+    expect(meg.organisasjoner).toHaveLength(1);
+    const o = meg.organisasjoner[0];
+    expect(o).toMatchObject({ navn: "Registrering Test AS", orgnr: "315000300", type: "foretak", verifisering: "verifisert", rolle: "eier", avtaler_godtatt: false });
+    expect(o.moduler).toEqual(["faktura", "personal"]);
+    expect(o.funksjoner).toContain("ansatte");
+    const org = (await kall("GET", `/api/org/${o.id}`, olga)).data;
+    expect(org).toMatchObject({
+      adresse: "Testveien 1",
+      postnr: "0150",
+      poststed: "OSLO",
+      verifisert_metode: "kontogodkjenning",
+      maks_fakturaer_mnd: null,
+      maks_belop_mnd: null,
+    });
+    expect((await kall("GET", `/api/org/${o.id}/verifisering`, olga)).data).toMatchObject({ verifisering: "verifisert", verifisert_metode: "kontogodkjenning" });
+    expect((await kall("POST", `/api/org/${o.id}/avtaler`, olga, { vilkar: "1.0", databehandleravtale: "1.0" })).status).toBe(201);
+    expect((await kall("GET", "/api/meg", olga)).data.organisasjoner[0]).toMatchObject({ id: o.id, avtaler_godtatt: true });
+    // Plattformadministratoren ser hvordan den ble verifisert, og hvem den ble laget for.
+    expect((await kall("GET", "/api/admin/organisasjoner", admin)).data.find((x: any) => x.id === o.id)).toMatchObject({
       verifisering: "verifisert",
       verifisert_metode: "kontogodkjenning",
     });
+  });
+
+  it("organisasjonen legges ikke inn på nytt når nummeret alt er verifisert, og uten adressen når registeret ikke svarer", async () => {
+    const ny = async (hvem: string, navn: string, orgnr: string) => {
+      expect((await kall("PATCH", "/api/meg", hvem, { navn, moduler: ["faktura"], registrert_som: "organisasjon", orgnr })).status).toBe(200);
+      return (await kall("GET", "/api/admin/kontoer", admin)).data.find((v: any) => v.navn === navn).id as string;
+    };
+    // Det samme nummeret som Olga: hennes organisasjon er verifisert, så den nye må inviteres.
+    const tone = "Bearer test:uid-konto-tone:tone.konto@server.test:mfa:Tone%20To:venter";
+    const r = await kall("POST", `/api/admin/brukere/${await ny(tone, "Tone To", "315000300")}/godkjenning`, admin, { godkjent: true });
+    expect(r.data).toMatchObject({ status: "godkjent", organisasjon: null, organisasjon_merknad: expect.stringContaining("er alt verifisert i Admin Konsoll") });
+    expect(eposter("tone.konto@server.test").at(-1)!.tekst).toContain("Organisasjonsnummeret 315 000 300 er alt i bruk i Admin Konsoll.");
+    expect((await kall("GET", "/api/meg", tone)).data.organisasjoner).toEqual([]);
+
+    // Enhetsregisteret svarer ved registreringen, men ikke ved godkjenningen: navnet fra
+    // registreringen, uten adressen, og administratoren får vite det.
+    const brreg = (nr: string) => ({ orgnr: nr, navn: "Registeret Borte AS", adresse: "Borteveien 2", postnr: "5003", poststed: "BERGEN" }) as Enhet;
+    settBrreg(async (nr) => brreg(nr));
+    const trond = "Bearer test:uid-konto-trond:trond.konto@server.test:mfa:Trond%20Tre:venter";
+    const id = await ny(trond, "Trond Tre", "315000327");
+    settBrreg(async () => {
+      throw Object.assign(new Error("Enhetsregisteret svarer ikke"), { status: 502 });
+    });
+    try {
+      const g = await kall("POST", `/api/admin/brukere/${id}/godkjenning`, admin, { godkjent: true });
+      expect(g.data).toMatchObject({ organisasjon: { navn: "Registeret Borte AS", orgnr: "315000327" }, organisasjon_merknad: expect.stringContaining("adressen mangler") });
+      const org = (await kall("GET", `/api/org/${g.data.organisasjon.id}`, trond)).data;
+      expect(org).toMatchObject({ navn: "Registeret Borte AS", adresse: null, postnr: null, verifisering: "verifisert", mva_registrert: false });
+    } finally {
+      settBrreg(brregTest);
+    }
+
+    // Et foretak som er konkurs, legges ikke inn.
+    settBrreg(async (nr) => ({ ...brreg(nr), navn: "Konkurs AS", konkurs: true }));
+    try {
+      const una = "Bearer test:uid-konto-una:una.konto@server.test:mfa:Una%20Fire:venter";
+      const g = await kall("POST", `/api/admin/brukere/${await ny(una, "Una Fire", "315000335")}/godkjenning`, admin, { godkjent: true });
+      // Nummeret godkjennes heller ikke: lager brukeren organisasjonen selv, gjelder den vanlige
+      // verifiseringen, som ikke godtar et foretak som er konkurs.
+      expect(g.data).toMatchObject({ status: "godkjent", godkjent_orgnr: null, organisasjon: null, organisasjon_merknad: expect.stringContaining("konkurs") });
+      expect((await kall("GET", "/api/meg", una)).data.organisasjoner).toEqual([]);
+      expect(eposter("una.konto@server.test").at(-1)!.tekst).not.toContain("org.nr.");
+    } finally {
+      settBrreg(brregTest);
+    }
   });
 
   it("administratoren kan godkjenne kontoen uten organisasjonen; da gjelder den vanlige verifiseringen", async () => {

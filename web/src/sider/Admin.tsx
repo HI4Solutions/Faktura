@@ -1153,8 +1153,9 @@ function KontoerVenter({ kontoer, endret }: { kontoer: KontoVenter[]; endret: ()
   // Modulene kontoen godkjennes med: dem brukeren ba om, til administratoren endrer dem.
   const [endret_, settEndret] = useState<Record<string, string[]>>({});
   const valgte = (k: KontoVenter) => endret_[k.id] ?? k.moduler;
-  // Organisasjonen godkjennes sammen med kontoen (0128_en_godkjenning.sql), til administratoren
-  // tar bort haken.
+  // Organisasjonen godkjennes sammen med kontoen og legges inn for brukeren, verifisert
+  // (0128_en_godkjenning.sql og 0129_organisasjon_ved_godkjenning.sql), til administratoren tar bort
+  // haken.
   const [utenOrg, settUtenOrg] = useState<Record<string, boolean>>({});
   const medOrg = (k: KontoVenter) => k.registrert_som === "organisasjon" && !!k.oppgitt_orgnr && !utenOrg[k.id];
   const behandle = (k: KontoVenter, godkjent: boolean) =>
@@ -1168,7 +1169,12 @@ function KontoerVenter({ kontoer, endret }: { kontoer: KontoVenter[]; endret: ()
         if (svar === null) return;
         grunn = svar.trim() || undefined;
       }
-      const r = await api<{ moduler?: string[]; godkjent_orgnr?: string | null }>("POST", `/admin/brukere/${k.id}/godkjenning`, {
+      const r = await api<{
+        moduler?: string[];
+        godkjent_orgnr?: string | null;
+        organisasjon?: { id: string; navn: string; orgnr: string } | null;
+        organisasjon_merknad?: string | null;
+      }>("POST", `/admin/brukere/${k.id}/godkjenning`, {
         godkjent,
         grunn,
         moduler: godkjent && valgte(k).length ? valgte(k) : undefined,
@@ -1176,9 +1182,13 @@ function KontoerVenter({ kontoer, endret }: { kontoer: KontoVenter[]; endret: ()
       });
       settMelding(
         godkjent
-          ? `${k.navn ?? k.epost} er godkjent${r.moduler?.length ? ` med ${opplisting(r.moduler)}` : ""} og har fått e-post om det.${
-              r.godkjent_orgnr ? ` ${k.oppgitt_orgnavn ?? "Organisasjonen"} er verifisert når den blir laget.` : ""
-            }`
+          ? [
+              `${k.navn ?? k.epost} er godkjent${r.moduler?.length ? ` med ${opplisting(r.moduler)}` : ""} og har fått e-post om det.`,
+              r.organisasjon ? `${r.organisasjon.navn} er lagt inn for brukeren og er verifisert.` : null,
+              r.organisasjon_merknad ?? null,
+            ]
+              .filter(Boolean)
+              .join(" ")
           : `${k.navn ?? k.epost} er avvist og har fått e-post om det.`,
       );
       endret();
@@ -1231,7 +1241,7 @@ function KontoerVenter({ kontoer, endret }: { kontoer: KontoVenter[]; endret: ()
                               onChange={(e) => settUtenOrg((u) => ({ ...u, [k.id]: !e.target.checked }))}
                               disabled={h.opptatt}
                             />{" "}
-                            Verifiser organisasjonen samtidig
+                            Legg inn og verifiser organisasjonen samtidig
                           </label>
                         )}
                       </>
@@ -1594,14 +1604,17 @@ function Trekktabeller() {
   );
 }
 
-// E-post fra domenet (server/src/epostDns.ts): DKIM-nøkkelen fra Resend og DMARC-oppføringen for
+// E-post fra domenet (server/src/epostDns.ts): DKIM-nøkkelen fra Resend, DMARC-oppføringen og MX for
 // avsenderadressen og reserveadressen, slått opp i DNS. Uten DMARC viser Outlook og Hotmail at
-// avsenderen ikke kan bekreftes, og e-posten havner ofte i søppelposten.
+// avsenderen ikke kan bekreftes, og e-posten havner ofte i søppelposten. Uten MX tar domenet ikke
+// imot e-post, så svar og DMARC-rapporter kommer ikke frem. alle og mx kan mangle et øyeblikk under
+// en utrulling, mens nettsiden er ny og API-et gammelt.
 type Domenesjekk = {
   domene: string;
   adresse: string;
   dkim: { ok: boolean; navn: string; feil: string | null };
-  dmarc: { ok: boolean; navn: string; verdi: string | null; policy: string | null; feil: string | null; forslag: string };
+  dmarc: { ok: boolean; navn: string; verdi: string | null; alle?: string[]; policy: string | null; feil: string | null; forslag: string };
+  mx?: { ok: boolean; navn: string; verdier: string[]; null_mx: boolean; feil: string | null };
 };
 const policyTekst: Record<string, string> = {
   none: "p=none: mottakerne kontrollerer, men stopper ingenting",
@@ -1612,9 +1625,10 @@ function EpostDomene() {
   const { data, feil, last, laster } = useData(() => hent<Domenesjekk[]>("/admin/epost-dns"), []);
   if (feil) return <Feil melding={feil} />;
   if (!data) return <p className="dempet liten">Sjekker DNS for avsenderdomenet …</p>;
+  const domener = data.map((d) => ({ ...d, dmarcer: d.dmarc.alle ?? [] }));
   return (
     <div className="epost-domene">
-      {data.map((d, i) => (
+      {domener.map((d, i) => (
         <div key={d.domene} className="epost-domene-rad">
           <p className="liten" style={{ margin: 0 }}>
             <strong>{d.domene}</strong>{" "}
@@ -1633,17 +1647,63 @@ function EpostDomene() {
                 ? `: ${d.dmarc.feil}`
                 : d.dmarc.ok
                   ? `: ${policyTekst[d.dmarc.policy!] ?? d.dmarc.policy}`
-                  : d.dmarc.verdi
-                    ? `: ugyldig (${d.dmarc.verdi})`
-                    : ": mangler"}
+                  : d.dmarcer.length > 1
+                    ? `: ${d.dmarcer.length} oppføringer, og da gjelder ingen av dem`
+                    : d.dmarc.verdi
+                      ? `: ugyldig (${d.dmarc.verdi})`
+                      : ": mangler"}
             </li>
+            {d.mx && (
+              <li className={d.mx.ok ? "ok-tekst" : "fare-tekst"}>
+                {d.mx.ok ? "✓" : "✗"} MX, mottak av e-post <span className="dempet">({d.mx.navn})</span>
+                {d.mx.feil
+                  ? `: ${d.mx.feil}`
+                  : d.mx.ok
+                    ? `: ${d.mx.verdier.join(", ")}`
+                    : d.mx.null_mx
+                      ? ": «0 .», domenet tar ikke imot e-post"
+                      : ": mangler"}
+              </li>
+            )}
           </ul>
           {!d.dmarc.ok && !d.dmarc.feil && (
             <div className="melding advarsel liten">
-              Uten DMARC viser Outlook og Hotmail «We can't verify this email came from the sender», og e-posten havner ofte i søppelposten. Legg inn
-              en TXT-oppføring hos domeneleverandøren: navn <code className="kan-velges">_dmarc</code> og verdi{" "}
-              <code className="kan-velges">{d.dmarc.forslag}</code>
-              {d.dmarc.verdi ? ", i stedet for den som står der nå" : ""}. Se docs/domene.md.
+              Uten en gyldig DMARC-oppføring viser Outlook og Hotmail «We can't verify this email came from the sender», og e-posten havner ofte i
+              søppelposten.{" "}
+              {d.dmarcer.length > 1 ? (
+                <>
+                  Det står {d.dmarcer.length} DMARC-oppføringer på <code>_dmarc</code>, og når det er mer enn én, bruker mottakerne ingen av dem:
+                  <ul style={{ margin: "0.25rem 0" }}>
+                    {d.dmarcer.map((v, j) => (
+                      <li key={j}>
+                        <code className="kan-velges">{v}</code>
+                      </li>
+                    ))}
+                  </ul>
+                  Slett alle unntatt én hos domeneleverandøren. Den som står igjen, skal være <code className="kan-velges">{d.dmarc.forslag}</code>.
+                </>
+              ) : (
+                <>
+                  Legg inn en TXT-oppføring hos domeneleverandøren: navn <code className="kan-velges">_dmarc</code> og verdi{" "}
+                  <code className="kan-velges">{d.dmarc.forslag}</code>
+                  {d.dmarc.verdi ? ", i stedet for den som står der nå" : ""}.
+                </>
+              )}{" "}
+              Se docs/domene.md.
+            </div>
+          )}
+          {d.mx && !d.mx.ok && !d.mx.feil && (
+            <div className="melding advarsel liten">
+              {d.mx.null_mx ? (
+                <>
+                  MX for {d.domene} er <code>0 .</code>, og det betyr at domenet ikke tar imot e-post.
+                </>
+              ) : (
+                <>{d.domene} har ingen MX-oppføring, så e-post til domenet kommer ikke frem.</>
+              )}{" "}
+              E-post til {d.adresse}, også svar og DMARC-rapportene, går tapt, og mottakere som sjekker at avsenderen kan ta imot svar, kan merke
+              e-posten som mistenkelig. Slå på e-post for domenet hos domeneleverandøren (en e-postkonto eller videresending), så MX peker på en
+              e-posttjeneste. Se docs/domene.md.
             </div>
           )}
         </div>

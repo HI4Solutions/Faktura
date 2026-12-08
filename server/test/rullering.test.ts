@@ -314,8 +314,10 @@ describe.skipIf(!process.env.DATABASE_URL)("rullering i API-et", () => {
   });
 
   it("fast oppgave: står der hver dag uten en annen plass, rulleringen setter dem alltid der, og vikaren tar over", async () => {
+    // En uke uten helligdager, mandag til fredag: rulleringen under gjelder hele uka (i desember
+    // er det jula).
     let N = d(7);
-    while ([0, 1].map((i) => pluss(N, i)).some(helligdag)) N = pluss(N, 7);
+    while ([0, 1, 2, 3, 4].map((i) => pluss(N, i)).some(helligdag)) N = pluss(N, 7);
     const fast = (k: Record<string, unknown>, hvem = eier) => kall("PUT", `/api/org/${org}/tavle/fast-oppgave`, k, hvem);
     expect((await fast({ ansatt_id: id.Ola, oppgave_id: id.Lab })).status).toBe(204);
     expect((await fast({ ansatt_id: id.Ola, oppgave_id: id.Lab }, ola)).status).toBe(403);

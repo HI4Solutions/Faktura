@@ -1,4 +1,4 @@
-// E-post fra domenet (epostDns.ts): DKIM-nøkkelen fra Resend og DMARC-oppføringen for
+// E-post fra domenet (epostDns.ts): DKIM-nøkkelen fra Resend, DMARC-oppføringen og MX for
 // avsenderdomenet, med DNS byttet ut, og ruten under Plattform → Drift.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lagApi } from "../src/api.js";
@@ -9,21 +9,28 @@ import { resolveTxt } from "node:dns/promises";
 const ikkeFunnet = () => Object.assign(new Error("queryTxt ENOTFOUND"), { code: "ENOTFOUND" });
 const DKIM = [["p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC", "abcdef123"]];
 
-// DNS som svarer fra en tabell; navn som ikke står der, finnes ikke.
-function dns(tabell: Record<string, string[][] | Error>) {
-  settDnsOppslag(async (navn) => {
+type Mx = { exchange: string; priority: number }[];
+// DNS som svarer fra en tabell for TXT og en for MX; navn som ikke står der, finnes ikke.
+function fraTabell<T>(tabell: Record<string, T | Error>) {
+  return async (navn: string) => {
     const svar = tabell[navn];
     if (!svar) throw ikkeFunnet();
     if (svar instanceof Error) throw svar;
     return svar;
-  });
+  };
+}
+function dns(tabell: Record<string, string[][] | Error>, mx: Record<string, Mx | Error> = {}) {
+  settDnsOppslag(fraTabell(tabell), fraTabell(mx));
 }
 
 describe("e-post fra domenet", () => {
   afterAll(() => settDnsOppslag(resolveTxt));
 
-  it("DKIM og DMARC er på plass", async () => {
-    dns({ "resend._domainkey.adminkonsoll.no": DKIM, "_dmarc.adminkonsoll.no": [["v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r"]] });
+  it("DKIM, DMARC og MX er på plass", async () => {
+    dns(
+      { "resend._domainkey.adminkonsoll.no": DKIM, "_dmarc.adminkonsoll.no": [["v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r"]] },
+      { "adminkonsoll.no": [{ exchange: "mx2.epost.test", priority: 20 }, { exchange: "mx1.epost.test", priority: 10 }] },
+    );
     expect(await sjekkEpostdomene("post@adminkonsoll.no")).toEqual({
       domene: "adminkonsoll.no",
       adresse: "post@adminkonsoll.no",
@@ -32,10 +39,12 @@ describe("e-post fra domenet", () => {
         ok: true,
         navn: "_dmarc.adminkonsoll.no",
         verdi: "v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r",
+        alle: ["v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r"],
         policy: "none",
         feil: null,
         forslag: "v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r",
       },
+      mx: { ok: true, navn: "adminkonsoll.no", verdier: ["10 mx1.epost.test", "20 mx2.epost.test"], null_mx: false, feil: null },
     });
   });
 
@@ -43,7 +52,7 @@ describe("e-post fra domenet", () => {
     dns({ "resend._domainkey.adminkonsoll.no": DKIM, "_dmarc.adminkonsoll.no": [["google-site-verification=abc"]] });
     const s = await sjekkEpostdomene("post@adminkonsoll.no");
     expect(s.dkim.ok).toBe(true);
-    expect(s.dmarc).toMatchObject({ ok: false, verdi: null, policy: null, feil: null, forslag: "v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r" });
+    expect(s.dmarc).toMatchObject({ ok: false, verdi: null, alle: [], policy: null, feil: null, forslag: "v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r" });
     dns({ "resend._domainkey.adminkonsoll.no": DKIM });
     expect((await sjekkEpostdomene("post@adminkonsoll.no")).dmarc).toMatchObject({ ok: false, verdi: null, feil: null });
   });
@@ -51,6 +60,13 @@ describe("e-post fra domenet", () => {
   it("to DMARC-oppføringer, eller en uten policy, er ikke gyldig; quarantine og reject er det", async () => {
     dns({ "_dmarc.adminkonsoll.no": [["v=DMARC1; p=none"], ["v=DMARC1; p=reject"]] });
     expect((await sjekkEpostdomene("post@adminkonsoll.no")).dmarc).toMatchObject({ ok: false, verdi: "2 DMARC-oppføringer (det skal bare være én)", policy: null });
+    // Slik det sto i DNS 08.12.2026: en kort oppføring i tillegg til den med rapportadressen.
+    dns({ "_dmarc.adminkonsoll.no": [["v=DMARC1; p=none;"], ["v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no;", " adkim=r; aspf=r"], ["google-site-verification=abc"]] });
+    expect((await sjekkEpostdomene("post@adminkonsoll.no")).dmarc).toMatchObject({
+      ok: false,
+      policy: null,
+      alle: ["v=DMARC1; p=none;", "v=DMARC1; p=none; rua=mailto:post@adminkonsoll.no; adkim=r; aspf=r"],
+    });
     dns({ "_dmarc.adminkonsoll.no": [["v=DMARC1; rua=mailto:post@adminkonsoll.no"]] });
     expect((await sjekkEpostdomene("post@adminkonsoll.no")).dmarc).toMatchObject({ ok: false, policy: null });
     dns({ "_dmarc.adminkonsoll.no": [["v=DMARC1;p=Quarantine;pct=100"]] });
@@ -64,6 +80,19 @@ describe("e-post fra domenet", () => {
     const s = await sjekkEpostdomene("post@adminkonsoll.no");
     expect(s.dkim).toMatchObject({ ok: false, feil: null });
     expect(s.dmarc).toMatchObject({ ok: false, feil: "queryTxt ETIMEOUT" });
+  });
+
+  it("MX: «0 .» (null MX), ingen MX og DNS som ikke svarer, er ikke i orden", async () => {
+    dns({}, { "adminkonsoll.no": [{ exchange: "", priority: 0 }] });
+    expect((await sjekkEpostdomene("post@adminkonsoll.no")).mx).toEqual({ ok: false, navn: "adminkonsoll.no", verdier: ["0 ."], null_mx: true, feil: null });
+    dns({}, { "adminkonsoll.no": [{ exchange: ".", priority: 0 }] });
+    expect((await sjekkEpostdomene("post@adminkonsoll.no")).mx).toMatchObject({ ok: false, verdier: ["0 ."], null_mx: true });
+    dns({}, {});
+    expect((await sjekkEpostdomene("post@adminkonsoll.no")).mx).toEqual({ ok: false, navn: "adminkonsoll.no", verdier: [], null_mx: false, feil: null });
+    dns({}, { "adminkonsoll.no": Object.assign(new Error("queryMx ESERVFAIL"), { code: "ESERVFAIL" }) });
+    expect((await sjekkEpostdomene("post@adminkonsoll.no")).mx).toMatchObject({ ok: false, null_mx: false, feil: "queryMx ESERVFAIL" });
+    dns({}, { "hi4.no": [{ exchange: "mx.epost.test", priority: 5 }] });
+    expect((await sjekkEpostdomene("faktura@hi4.no")).mx).toMatchObject({ ok: true, navn: "hi4.no", verdier: ["5 mx.epost.test"] });
   });
 
   it("avsenderadressen og reserveadressen, ett domene én gang", async () => {
@@ -95,6 +124,6 @@ describe.skipIf(!process.env.DATABASE_URL)("e-post fra domenet under Plattform �
     const r = await kall(admin);
     expect(r.status).toBe(200);
     expect(r.data.map((d: any) => d.domene)).toEqual([config.epostAvsender.split("@")[1], config.epostAvsenderReserve.split("@")[1]]);
-    expect(r.data[0]).toMatchObject({ dkim: { ok: true }, dmarc: { ok: false, forslag: expect.stringContaining("v=DMARC1; p=none") } });
+    expect(r.data[0]).toMatchObject({ dkim: { ok: true }, dmarc: { ok: false, forslag: expect.stringContaining("v=DMARC1; p=none") }, mx: { ok: false, null_mx: false } });
   });
 });

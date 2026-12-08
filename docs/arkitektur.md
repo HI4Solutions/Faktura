@@ -57,10 +57,20 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   og organisasjonen brukeren lager med det (eller legger det inn på senere), er verifisert med en
   gang (`verifisert_metode = 'kontogodkjenning'`), uten grensene for nye organisasjoner. Før måtte
   brukeren verifisere den etterpå, ofte med en ny, manuell godkjenning. Administratoren kan ta bort
-  haken «Verifiser organisasjonen samtidig»; da gjelder den vanlige verifiseringen. Kontoer som er
-  godkjent ved en invitasjon, og nummer som alt er verifisert hos en annen organisasjon, får det
-  ikke. Kontoer som var godkjent som organisasjon før endringen, fikk det samme da migreringen ble
-  kjørt
+  haken «Legg inn og verifiser organisasjonen samtidig»; da gjelder den vanlige verifiseringen.
+  Kontoer som er godkjent ved en invitasjon, og nummer som alt er verifisert hos en annen
+  organisasjon, får det ikke. Kontoer som var godkjent som organisasjon før endringen, fikk det
+  samme da migreringen ble kjørt
+- Organisasjonen ved godkjenningen (`0129_organisasjon_ved_godkjenning.sql`): API-et lager
+  organisasjonen for brukeren i samme transaksjon som godkjenningen
+  (`opprett_godkjent_organisasjon`), med navnet og adressen fra Enhetsregisteret, brukeren som eier
+  og funksjonene i brukerens moduler, verifisert. Brukeren skriver ikke inn organisasjonsnummeret
+  på nytt, men godtar bruksvilkårene og databehandleravtalen første gang appen åpnes. Svarer ikke
+  registeret, brukes navnet fra registreringen, og adressen legges inn senere. Er nummeret alt
+  verifisert hos en annen organisasjon, eller foretaket konkurs, under avvikling eller slettet, lages
+  ingen, og administratoren får vite hvorfor; da er skjemaet med nummeret fylt inn der som før. Et
+  foretak som er konkurs, under avvikling eller slettet, godkjennes heller ikke med kontoen, så den
+  vanlige verifiseringen gjelder, som ikke godtar det
 - `brukere.epost_bekreftet` og `epostbekreftelser`: lenken som bekrefter e-postadressen til en
   ny konto. Identity Platform sendte den før selv, fra sin egen avsender
   (noreply@<prosjekt>.firebaseapp.com), og hos noen kom den ikke fram eller havnet i

@@ -542,6 +542,10 @@ export function VenterPaaGodkjenning() {
               )}
             </p>
           )}
+          {/* Organisasjonen legges inn når kontoen godkjennes (0129_organisasjon_ved_godkjenning.sql). */}
+          {meg?.bruker.registrert_som === "organisasjon" && meg.bruker.oppgitt_orgnr && (
+            <p className="dempet">Organisasjonen legges inn for deg når kontoen er godkjent, så du slipper å skrive inn organisasjonsnummeret på nytt.</p>
+          )}
           <p className="dempet">Er du invitert av en organisasjon, åpner du lenken i invitasjonen, så kommer du inn med en gang.</p>
         </>
       )}
