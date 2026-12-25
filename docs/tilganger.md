@@ -56,7 +56,7 @@ legges i Secret Manager med skriptene (`scripts/maskinporten.sh` og `scripts/idp
    - Send så et årsregnskap for testbedriften EKSTRA NESTE TIGER AS, og signer det i Altinn TT02 som
      daglig leder (18838398177, TestID). Se [miljoer.md](miljoer.md), «Testbedriften».
    - Brønnøysund vil ha en skriftlig oppsummering av testen før produksjon. I produksjon slås
-     innsendingen på når testen er godkjent og Regnskap ikke lenger er «Kommer snart».
+     innsendingen på når testen er godkjent og Regnskap er lansert (ikke lenger skjult).
 7. [ ] **NAV.**
    - Gi beskjed første gang sykepenger brukes i produksjon.
    - Test sykepengene med en testperson fra Dolly. Tilgangen er gitt (19.10); se [NAV](#nav).

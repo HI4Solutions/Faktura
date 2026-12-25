@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, hent, lastNed } from "../api";
 import { Feil, Laster, useData, useHandling, useSmal } from "../felles";
-import { erAdmin, kanLonn, useKonto } from "../konto";
+import { erAdmin, harModul, kanLonn, useKonto } from "../konto";
 import { dato, kr } from "../format";
 
 type Kontorad = { rolle: string; navn: string; standard: string; konto: string; endret: boolean };
@@ -28,6 +28,9 @@ type Forslag = { dato: string; tekst: string; posteringer: Postering[]; sum: num
 
 export function BokforingOppsett() {
   const { org } = useKonto();
+  // Med Regnskap føres bilaget i regnskapet her; uten (også når modulen er skjult i installasjonen)
+  // er det til regnskapsføreren.
+  const medRegnskap = harModul(org, "regnskap");
   const { data, settData, feil } = useData(() => hent<Oppsett>(`/org/${org!.id}/lonn/bokforing`), [org?.id]);
   const h = useHandling();
   const [skjema, settSkjema] = useState<{ kontoer: Record<string, string>; feriepenger: Oppsett["feriepenger"]; netto: Oppsett["netto"]; otp: boolean; afp: boolean } | null>(
@@ -67,10 +70,11 @@ export function BokforingOppsett() {
     <form className="kort" id="bokforing" onSubmit={lagre}>
       <h2 style={{ marginTop: 0 }}>Bokføring av lønn</h2>
       <p className="dempet liten">
-        Når en lønnskjøring godkjennes, føres lønnsbilaget i regnskapet i Admin Konsoll (bilagserie L): lønnen, feriepengene, trekkene, nettolønnen og
-        arbeidsgiveravgiften på kontoene under. Åpnes kjøringen igjen, reverseres bilaget, og et nytt føres når den godkjennes på nytt. Bilagene står på
-        lønnskjøringen og under <Link to="/rapporter?fane=lonn&rapport=lonn.bokforing">Rapporter → Lønn → Lønnsbilag</Link> (CSV og PDF, og til
-        regnskapsføreren med de andre lønnsrapportene). De blir en del av regnskapsmodulen.
+        Når en lønnskjøring godkjennes, {medRegnskap ? "føres lønnsbilaget i regnskapet i Admin Konsoll" : "lages lønnsbilaget"} (bilagserie L): lønnen,
+        feriepengene, trekkene, nettolønnen og arbeidsgiveravgiften på kontoene under. Åpnes kjøringen igjen, reverseres bilaget, og et nytt føres når
+        den godkjennes på nytt. Bilagene står på lønnskjøringen og under{" "}
+        <Link to="/rapporter?fane=lonn&rapport=lonn.bokforing">Rapporter → Lønn → Lønnsbilag</Link> (CSV og PDF, og til regnskapsføreren med de andre
+        lønnsrapportene).{medRegnskap && " De blir en del av regnskapsmodulen."}
       </p>
 
       <h4 className="lonn-under">Feriepenger, nettolønn, OTP og AFP</h4>
