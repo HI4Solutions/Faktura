@@ -133,6 +133,11 @@ export type Oppgave =
   // Ansatte fra a-ordningen (aordning.ts): avstemmingsrapporten bestilles og hentes (bestilling:
   // den som er bestilt og ikke var klar; forsok: hvor mange ganger den er hentet).
   | { type: "aordning-hent"; org_id: string; bestilling?: string; forsok?: number; maaned?: string }
+  // Publisering til produksjon (publisering.ts): ny status fra GitHub, publiseringen, og neste
+  // steg (godkjenningen når GitHub er klar, og appen når infrastrukturen er ferdig).
+  | { type: "publisering-status" }
+  | { type: "publisering-publiser"; id: string; utrulling: number | null; infrastruktur: number | null }
+  | { type: "publisering-fortsett"; id: string; forsok: number }
   // Rapportmodulen: rapporter (CSV og PDF) på e-post til regnskapsføreren.
   | {
       type: "rapport-send";
@@ -177,6 +182,9 @@ export const OPPGAVETYPER = [
   "mva-send",
   "mva-tilbakemelding",
   "aordning-hent",
+  "publisering-status",
+  "publisering-publiser",
+  "publisering-fortsett",
   "rapport-send",
 ] as const satisfies readonly Oppgave["type"][];
 const alleOppgavetyper: Exclude<Oppgave["type"], (typeof OPPGAVETYPER)[number]> extends never ? true : never = true;
