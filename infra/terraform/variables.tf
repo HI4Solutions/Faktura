@@ -94,7 +94,7 @@ variable "epost_avsender" {
 }
 
 variable "kommer_snart" {
-  description = "Modulene som ikke er klare ennå i denne installasjonen (kodene i faktura.moduler, f.eks. [\"regnskap\"]). De merkes «Kommer snart» i appen og på nettstedet, og nye kontoer kan ikke velge dem; plattformadministratoren kan gi dem. Settes i miljo/<miljø>.tfvars."
+  description = "Modulene som ikke er lansert ennå i denne installasjonen (kodene i faktura.moduler, f.eks. [\"regnskap\"]). De er skjult: appen og plattformadministrasjonen viser dem ikke, ingen kan velge eller gis dem, og funksjonene deres er av for alle organisasjonene (dataene blir liggende). Settes i miljo/<miljø>.tfvars."
   type        = list(string)
   default     = []
   validation {

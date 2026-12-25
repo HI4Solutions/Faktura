@@ -7,6 +7,6 @@
 app_domain  = "app.adminkonsoll.no"
 app_domains = []
 
-# Regnskap er ikke klart for kundene ennå: modulen merkes «Kommer snart» i appen og på nettstedet,
-# og nye kontoer kan ikke velge den. Plattformadministratoren kan fortsatt gi den.
+# Regnskap er ikke lansert for kundene ennå: modulen er skjult i appen og API-et, og funksjonene er av
+# for alle organisasjonene (dataene blir liggende). Nettstedet nevner den ikke (landingsside/README.md).
 kommer_snart = ["regnskap"]

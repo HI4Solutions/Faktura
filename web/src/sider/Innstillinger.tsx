@@ -1164,7 +1164,7 @@ function LeggInnOrgnr({ privat, navn, ferdig }: { privat: boolean; navn: string;
       <h2 style={{ marginTop: 0 }}>{privat ? "Fått organisasjonsnummer?" : "Organisasjonsnummer mangler"}</h2>
       <p className="dempet liten">
         {privat ? "Som privatperson har du bare Faktura." : "Uten organisasjonsnummer har organisasjonen bare Faktura."} Legg inn
-        organisasjonsnummeret, så kan dere bruke Personal, Lønn, Regnskap og EHF. Navnet, adressen og mva-registreringen hentes fra
+        organisasjonsnummeret, så kan dere bruke de andre modulene og EHF. Navnet, adressen og mva-registreringen hentes fra
         Enhetsregisteret{privat ? ", og du blir foretak" : ""}. Etterpå kan organisasjonen verifiseres, så grensen på 20 fakturaer og
         50 000 kr per måned forsvinner.
       </p>
@@ -1635,15 +1635,21 @@ const MODULTEKST: Record<ModulKode, string> = {
 // modulene i «krever» er på.
 const FORSLAG: { navn: string; beskrivelse: string; moduler: ModulKode[]; krever: ModulKode[] }[] = [
   { navn: "Daglig leder", beskrivelse: "Alle modulene, uten innstillingene og brukerne", moduler: ["faktura", "personal", "lonn", "regnskap"], krever: MODULER },
-  { navn: "Økonomiansvarlig", beskrivelse: "Fakturaene og regnskapet", moduler: ["faktura", "regnskap"], krever: ["faktura", "regnskap"] },
+  { navn: "Økonomiansvarlig", beskrivelse: "Fakturaene og regnskapet", moduler: ["faktura", "regnskap"], krever: ["regnskap"] },
   { navn: "Personalansvarlig", beskrivelse: "De ansatte, vaktplanen og timene", moduler: ["personal"], krever: ["personal"] },
   { navn: "Lønnsansvarlig", beskrivelse: "Lønnen og de ansatte", moduler: ["personal", "lonn"], krever: ["lonn"] },
 ];
-const FASTE_ROLLER: [string, string][] = [
+// Regnskap-rollen ser også regnskapet når organisasjonen har modulen.
+const FASTE_ROLLER = (medRegnskap: boolean): [string, string][] => [
   ["Eier", "Alt, også å gi andre eierrollen og slette organisasjonen."],
   ["Administrator", "Alle modulene, innstillingene, brukerne og rollene."],
   ["Fakturerer", "Lage og sende fakturaer, og registrere betalinger."],
-  ["Regnskap", "Se fakturaene, bokføre betalinger, regnskapet, og se de ansatte og lønnen."],
+  [
+    "Regnskap",
+    medRegnskap
+      ? "Se fakturaene, bokføre betalinger, regnskapet, og se de ansatte og lønnen."
+      : "Se fakturaene og bokføre betalinger, og se de ansatte og lønnen.",
+  ],
   ["Les", "Bare se fakturaene."],
   ["Ansatt", "Sitt eget: timer, vakter, ferie, fravær og lønnsslipper."],
 ];
@@ -1759,7 +1765,7 @@ function Tilgangsroller() {
       <div className="kort">
         <h2 style={{ marginTop: 0 }}>De faste rollene</h2>
         <ul className="rolleliste faste">
-          {FASTE_ROLLER.map(([navn, tekst]) => (
+          {FASTE_ROLLER(tilgjengelige.includes("regnskap")).map(([navn, tekst]) => (
             <li key={navn}>
               <div>
                 <strong>{navn}</strong>

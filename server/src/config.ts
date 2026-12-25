@@ -58,11 +58,11 @@ export const config = {
   // appen ligger på et underdomene av det (passkey.ts), og gamle lenker til appen derfra sendes
   // videre til appen (docs/domene.md).
   nettstedUrl: valgfri("NETTSTED_URL"),
-  // Modulene som ikke er klare ennå i denne installasjonen (kommaseparerte koder; «regnskap» i
-  // produksjon, infra/terraform/miljo/produksjon.tfvars). De merkes «Kommer snart» i appen og på
-  // nettstedet, og en ny bruker kan ikke velge dem selv; plattformadministratoren kan gi dem
-  // (kontoer.ts).
-  kommerSnart: (valgfri("KOMMER_SNART") ?? "")
+  // Modulene som ikke er lansert i denne installasjonen ennå (KOMMER_SNART, kommaseparerte koder;
+  // «regnskap» i produksjon, infra/terraform/miljo/produksjon.tfvars). De er skjult: ingen kan
+  // velge dem, appen og administrasjonen viser dem ikke, og funksjonene i dem er av for alle
+  // organisasjonene (kontoer.ts og 0130_skjulte_moduler.sql).
+  skjulteModuler: (valgfri("KOMMER_SNART") ?? "")
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean),

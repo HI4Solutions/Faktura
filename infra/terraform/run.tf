@@ -35,9 +35,9 @@ locals {
     NETTSTED_URL    = var.nettsted_domene == "" ? "" : "https://${var.nettsted_domene}"
   } : k => v if v != "" }
 
-  # Modulene som ikke er klare ennå i denne installasjonen (f.eks. regnskap i produksjon): de merkes
-  # «Kommer snart» i appen, og scripts/publiser-hosting.sh leser KOMMER_SNART fra API-et og merker
-  # dem på nettstedet.
+  # Modulene som ikke er lansert ennå i denne installasjonen (f.eks. regnskap i produksjon): API-et
+  # skjuler dem og skriver lista til databasen når det starter (faktura.moduler.skjult), så
+  # funksjonene deres er av for alle organisasjonene, også i bakgrunnsjobbene.
   modul_env = { for k, v in { KOMMER_SNART = join(",", var.kommer_snart) } : k => v if v != "" }
 
   # AI: Gemini på Vertex AI i EU (fakturautkast i API-et, forslag på innbetalinger i

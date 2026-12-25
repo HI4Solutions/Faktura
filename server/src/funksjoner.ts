@@ -7,6 +7,7 @@
 // db.ts), så de egne rollene får tilgangen fra riktig modul (0111_tilgangsroller.sql).
 import { Hono, type Context, type Next } from "hono";
 import { z } from "zod";
+import { config } from "./config.js";
 import { alle, en, modulKontekst, somBetrodd, somBruker, somSystem } from "./db.js";
 import { ApiFeil } from "./feil.js";
 
@@ -142,13 +143,30 @@ export async function harFunksjon(org: string, kode: string) {
 
 // --- Administrasjon (montert under /api/admin, som krever plattformadmin) -------------------
 
+// Oversikten fra faktura.admin_funksjoner() (0119_uten_orgnr.sql), med det som brukes her.
+type AdminFunksjoner = {
+  moduler: { kode: string }[];
+  funksjoner: { kode: string; modul: string }[];
+  organisasjoner: { aktive: string[] }[];
+};
+
 export function funksjonAdminRuter() {
   const r = new Hono();
   const id = (c: Context) => z.string().uuid().parse(c.req.param("id"));
   const kode = (c: Context) => z.string().regex(/^[a-z_]{2,30}$/, "Ukjent funksjon").parse(c.req.param("kode"));
 
-  // Funksjonene, standarden for nye organisasjoner og hva hver organisasjon har.
-  r.get("/funksjoner", async (c) => c.json((await somBetrodd(c.get("bruker").id, (db) => en(db, "select faktura.admin_funksjoner() as d")))!.d));
+  // Funksjonene, standarden for nye organisasjoner og hva hver organisasjon har, uten modulene som
+  // er skjult i installasjonen (config.skjulteModuler, kontoer.ts).
+  r.get("/funksjoner", async (c) => {
+    const d = (await somBetrodd(c.get("bruker").id, (db) => en<{ d: AdminFunksjoner }>(db, "select faktura.admin_funksjoner() as d")))!.d;
+    const skjulte = new Set(d.funksjoner.filter((f) => config.skjulteModuler.includes(f.modul)).map((f) => f.kode));
+    return c.json({
+      ...d,
+      moduler: d.moduler.filter((m) => !config.skjulteModuler.includes(m.kode)),
+      funksjoner: d.funksjoner.filter((f) => !skjulte.has(f.kode)),
+      organisasjoner: d.organisasjoner.map((o) => ({ ...o, aktive: o.aktive.filter((k) => !skjulte.has(k)) })),
+    });
+  });
 
   // Standarden for nye organisasjoner.
   r.put("/funksjoner/:kode", async (c) => {
