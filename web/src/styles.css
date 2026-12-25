@@ -594,6 +594,10 @@ tbody tr.klikkbar:hover { background: var(--aksent-lys); }
 /* Også når trykket henger igjen som «hover» på telefon */
 .faner button.valgt, .faner button.valgt:hover:not(:disabled) { background: var(--aksent-lys); color: var(--aksent); }
 .faner.utseende { margin-bottom: 6px; }
+/* Filtre fra en lenke (kortene på oversikten, varslene) som brikker under fanene: trykk for å ta dem bort. */
+.aktive-filtre { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
+.filterbrikke, .filterbrikke:hover:not(:disabled) { border-radius: 999px; font-size: 0.86rem; padding: 5px 10px 5px 12px; gap: 6px; background: var(--aksent-lys); border-color: var(--aksent); color: var(--aksent); box-shadow: none; }
+.filterbrikke:hover:not(:disabled) { box-shadow: var(--skygge-1); }
 /* Steder i innstillingene som lenker går rett til (under toppfeltet på mobil) */
 .innstilling-sted { scroll-margin-top: 76px; }
 /* Underfanene i innstillingene: en linje under fanene, med en strek under den valgte. På mobil

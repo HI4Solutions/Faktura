@@ -134,7 +134,7 @@ export function Oversikt() {
   // regnskapet.
   const oppgaver: Oppgave[] = [
     ...(forfalt.length
-      ? [{ nokkel: "forfalt", tekst: `${antall(forfalt.length, "faktura", "fakturaer")} har passert forfall (${kr(sumForfalt)} kr)`, til: "/fakturaer?status=utstedt", fare: true }]
+      ? [{ nokkel: "forfalt", tekst: `${antall(forfalt.length, "faktura", "fakturaer")} har passert forfall (${kr(sumForfalt)} kr)`, til: "/fakturaer?status=utstedt&forfalt=1", fare: true }]
       : []),
     ...(utkast.length && kanSkrive(org)
       ? [{ nokkel: "utkast", tekst: `${antall(utkast.length, "fakturautkast", "fakturautkast")} er klare til å sendes`, til: "/fakturaer?status=utkast" }]
@@ -185,36 +185,20 @@ export function Oversikt() {
       {faktura && org?.verifisering === "sperret" && <div className="melding feil">Organisasjonen er sperret og kan ikke sende fakturaer.</div>}
       {bank.data && <BankMelding s={bank.data} />}
       {!faktura && personal.tall && <PersonalTall {...personal.tall} />}
+      {/* Hvert kort åpner fakturaene det teller (filtrene i Fakturaliste, Fakturaer.tsx). */}
       {faktura && (
         <div className="nokkeltall">
-          <div className="kort">
-            <div className="etikett">
-              <span className="ikonboks"><IkonKroner /></span> Utestående
-            </div>
-            <div className="verdi">{kr(sumUte)}</div>
-            <div className="under">{utestaende.length} ubetalte fakturaer</div>
-          </div>
-          <div className="kort">
-            <div className="etikett">
-              <span className={`ikonboks ${forfalt.length ? "fare" : "noytral"}`}><IkonVarsel /></span> Forfalt
-            </div>
-            <div className="verdi">{kr(sumForfalt)}</div>
-            <div className="under">{forfalt.length ? `${forfalt.length} fakturaer har passert forfall` : "Ingenting forfalt"}</div>
-          </div>
-          <div className="kort">
-            <div className="etikett">
-              <span className="ikonboks ok"><IkonHake /></span> Fakturert denne måneden
-            </div>
-            <div className="verdi">{kr(fakturertMnd)}</div>
-            <div className="under">{betaltMnd} av dem er betalt</div>
-          </div>
-          <div className="kort">
-            <div className="etikett">
-              <span className="ikonboks noytral"><IkonUtkast /></span> Utkast
-            </div>
-            <div className="verdi">{utkast.length}</div>
-            <div className="under">{utkast.length ? "Klare til å sendes" : "Ingen utkast"}</div>
-          </div>
+          <Tall ikon={<IkonKroner />} etikett="Utestående" til="/fakturaer?status=utstedt" verdi={kr(sumUte)} under={antall(utestaende.length, "ubetalt faktura", "ubetalte fakturaer")} />
+          <Tall
+            ikon={<IkonVarsel />}
+            tone={forfalt.length ? "fare" : "noytral"}
+            etikett="Forfalt"
+            til="/fakturaer?status=utstedt&forfalt=1"
+            verdi={kr(sumForfalt)}
+            under={forfalt.length ? `${antall(forfalt.length, "faktura", "fakturaer")} har passert forfall` : "Ingenting forfalt"}
+          />
+          <Tall ikon={<IkonHake />} tone="ok" etikett="Fakturert denne måneden" til={`/fakturaer?maaned=${maaned}`} verdi={kr(fakturertMnd)} under={`${betaltMnd} av dem er betalt`} />
+          <Tall ikon={<IkonUtkast />} tone="noytral" etikett="Utkast" til="/fakturaer?status=utkast" verdi={String(utkast.length)} under={utkast.length ? "Klare til å sendes" : "Ingen utkast"} />
         </div>
       )}
 
