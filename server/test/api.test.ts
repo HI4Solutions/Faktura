@@ -154,6 +154,35 @@ describe.skipIf(!harDb)("API", () => {
     expect(d.data.purringer).toHaveLength(1);
   });
 
+  it("lista: bare de forfalte, og fakturaene fra én måned (kortene på oversikten)", async () => {
+    const lag = async (k: Record<string, unknown>) =>
+      (await kall("POST", `/api/org/${org}/fakturaer`, ola, { kunde_id: kunde, linjer: [{ beskrivelse: "Jobb", antall: 1, enhetspris: 100, mva_sats: 25 }], ...k })).data.id as string;
+    const gammel = await lag({ fakturadato: "2026-01-05", forfallsdato: "2026-01-19" });
+    const ny = await lag({});
+    const utkast = await lag({ fakturadato: "2026-01-10", forfallsdato: "2026-01-24" });
+    for (const id of [gammel, ny]) expect((await kall("POST", `/api/org/${org}/fakturaer/${id}/utsted`, ola, { send_epost: false })).status).toBe(200);
+    const liste = async (sporring: string) => (await kall("GET", `/api/org/${org}/fakturaer?${sporring}`, ola)).data as any[];
+
+    // Forfalt: de ubetalte som har passert forfallsdatoen (som feltet forfalt).
+    const forfalte = await liste("status=utstedt&type=faktura&forfalt=1");
+    expect(forfalte.map((f) => f.id)).toContain(gammel);
+    expect(forfalte.map((f) => f.id)).not.toContain(ny);
+    expect(forfalte.every((f) => f.forfalt && f.status === "utstedt" && f.type === "faktura")).toBe(true);
+    expect((await liste("status=utstedt&type=faktura")).map((f) => f.id)).toEqual(expect.arrayContaining([gammel, ny]));
+
+    // Måned: fakturadatoen i måneden, uten utkastene.
+    const januar = await liste("maaned=2026-01");
+    expect(januar.map((f) => f.id)).toContain(gammel);
+    expect(januar.map((f) => f.id)).not.toContain(utkast);
+    expect(januar.map((f) => f.id)).not.toContain(ny);
+    expect(januar.every((f) => f.status !== "utkast" && f.fakturadato >= "2026-01-01" && f.fakturadato <= "2026-01-31")).toBe(true);
+    expect((await liste("maaned=2025-12")).map((f) => f.id)).not.toContain(gammel);
+    for (const feil of ["2026-13", "januar", "2026-1"]) {
+      const r = await kall("GET", `/api/org/${org}/fakturaer?maaned=${feil}`, ola);
+      expect([r.status, r.data.error]).toEqual([400, "Ugyldig måned"]);
+    }
+  });
+
   it("rapporter og CSV-eksport", async () => {
     const res = await kall("GET", `/api/org/${org}/rapporter/reskontro`, ola);
     expect(res.status).toBe(200);

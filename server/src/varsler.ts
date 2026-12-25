@@ -86,7 +86,7 @@ export async function varsleForfalte() {
           g.antall === 1
             ? `Faktura ${g.forste_nr} til ${g.forste_kunde} (${kr(g.belop)} kr) forfalt i går uten å være betalt.`
             : `${g.antall} fakturaer på til sammen ${kr(g.belop)} kr forfalt i går uten å være betalt.`,
-        url: g.antall === 1 ? `/fakturaer/${g.forste_id}` : "/fakturaer?status=utstedt",
+        url: g.antall === 1 ? `/fakturaer/${g.forste_id}` : "/fakturaer?status=utstedt&forfalt=1",
         tag: `forfalt-${g.dag}`,
       });
     } catch (e) {

@@ -6,7 +6,8 @@ import { erAdmin, harFunksjon, kanBokfore, kanSkrive, useKonto } from "../konto"
 import { dagerMellom, dato, ehfFeil, ehfStatus, epostStatus, fakturaMerke, iDag, intervallTekst, kr, leggTilDager, leggTilMaaneder, linjebelop, orgnr, summer, summerMedMakstak } from "../format";
 import { KundeSkjema, ProduktSkjema } from "./Register";
 import { AvsenderKonto, useFasteValg } from "./AvsenderKonto";
-import { IkonBinders, IkonKopier, IkonKroner, IkonPluss } from "../ikoner";
+import { IkonBinders, IkonKopier, IkonKroner, IkonLukk, IkonPluss } from "../ikoner";
+import { maaned as maanedTekst } from "../lonn";
 import { fraProdukt, gebyrLinjer, harRabatt, lesMakstak, LinjeTabell, medProdukt, NotatFelt, RabattKnapp, tallTekst, tilTallLinjer, tilUtkast, tomLinje, useLinjefeil, type LinjeUtkast } from "../linjer";
 import { kundeValg, Sokefelt } from "../sokefelt";
 import { VedleggFelt, VedleggListe } from "../vedlegg";
@@ -33,10 +34,26 @@ export function Fakturaliste() {
   // Filteret står i adressen (?status=utstedt), så lenker fra oversikten og varsler treffer riktig fane.
   const [sok, settSok] = useSearchParams();
   const status = sok.get("status") ?? "";
+  // Fra kortene på oversikten og varslene: bare de forfalte (under Ubetalt), og fakturaene fra én
+  // måned (?maaned=ÅÅÅÅ-MM). De vises som brikker under fanene; en annen fane tar dem bort.
+  const forfalt = status === "utstedt" && sok.get("forfalt") === "1";
+  const maaned = /^\d{4}-(0[1-9]|1[0-2])$/.test(sok.get("maaned") ?? "") ? sok.get("maaned")! : "";
   const settStatus = (s: string) => settSok(s ? { status: s } : {}, { replace: true });
+  const fjern = (navn: string) =>
+    settSok(
+      (s) => {
+        const ny = new URLSearchParams(s);
+        ny.delete(navn);
+        return ny;
+      },
+      { replace: true },
+    );
   // «Ubetalt» er bare fakturaer; kreditnotaer skal ikke betales og står under «Kreditert».
-  const filter = status === "utstedt" ? "?status=utstedt&type=faktura" : status === "kreditert" ? "?status=kreditert&kreditnotaer=1" : status ? `?status=${status}` : "";
-  const { data, feil, laster, last } = useData(() => hent(`/org/${org!.id}/fakturaer${filter}`), [org?.id, status], { oppdater: true });
+  const sporring = new URLSearchParams(status === "utstedt" ? { status, type: "faktura" } : status === "kreditert" ? { status, kreditnotaer: "1" } : status ? { status } : {});
+  if (forfalt) sporring.set("forfalt", "1");
+  if (maaned) sporring.set("maaned", maaned);
+  const filter = sporring.toString() ? `?${sporring}` : "";
+  const { data, feil, laster, last } = useData(() => hent(`/org/${org!.id}/fakturaer${filter}`), [org?.id, filter], { oppdater: true });
   // Nye innbetalinger fra banken når lista åpnes (lista lastes på nytt når de er hentet).
   useHentVedApning();
   const [sendUtkast, settSendUtkast] = useState(false);
@@ -65,6 +82,12 @@ export function Fakturaliste() {
         )}
       </div>
       <Fakturafaner valgt={status} velgStatus={settStatus} />
+      {(forfalt || maaned) && (
+        <div className="aktive-filtre">
+          {forfalt && <Filterbrikke tekst="Forfalt" fjern={() => fjern("forfalt")} />}
+          {maaned && <Filterbrikke tekst={`Fakturert i ${maanedTekst(maaned)}`} fjern={() => fjern("maaned")} />}
+        </div>
+      )}
       {glemt.length > 0 && (
         <div className="melding advarsel med-knapp" role="status">
           <span>{glemt.length === 1 ? "Én faktura er utstedt, men ikke sendt til kunden." : `${glemt.length} fakturaer er utstedt, men ikke sendt til kunden.`}</span>
@@ -111,6 +134,15 @@ export function Fakturaliste() {
         />
       </Dialog>
     </>
+  );
+}
+
+// Et filter fra en lenke, som brikke under fanene: trykk for å ta det bort.
+function Filterbrikke({ tekst, fjern }: { tekst: string; fjern: () => void }) {
+  return (
+    <button type="button" className="filterbrikke" onClick={fjern} aria-label={`${tekst}: fjern filteret`} title="Fjern filteret">
+      {tekst} <IkonLukk storrelse={14} />
+    </button>
   );
 }
 

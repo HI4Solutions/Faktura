@@ -721,7 +721,11 @@ organisasjoner og kobles via `medlemmer` med en rolle.
 - Menyen i appen har ett punkt for fakturaene: Fakturaer har fanene Alle, Utkast, Ubetalt,
   Betalt, Kreditert, Gjentakende og Innbetalinger (`web/src/fakturameny.tsx`). Gjentakende og
   Innbetalinger har de samme adressene som før (`/gjentakende`, `/innbetalinger`), og
-  «Fakturaer» er valgt i menyen på alle tre.
+  «Fakturaer» er valgt i menyen på alle tre. Lista kan også filtreres fra en lenke: bare de
+  forfalte under Ubetalt (`?status=utstedt&forfalt=1`) og fakturaene og kreditnotaene med
+  fakturadato i én måned, uten utkastene (`?maaned=ÅÅÅÅ-MM`). Filteret vises som en brikke under
+  fanene, og et trykk på brikken eller en annen fane tar det bort. Kortene på oversikten,
+  «Til oppfølging» og varselet om flere forfalte fakturaer lenker dit.
   Innstillingene har faner med underfaner (`?fane=&del=`, `Innstillinger.tsx`): Organisasjon
   (opplysningene, brukerne, rollene, regnskapsføreren eller klientene, og sletting for eieren),
   Faktura (fakturaoppsettet, logoen, betaling og purring, kontonumrene, banken og EHF), Personal
@@ -782,7 +786,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   venter). Hvert kort henter sitt fra de samme rutene som sidene, så et kort som er tregt eller
   feiler, ikke stopper resten:
   - Organisasjonen (`Oversikt.tsx`, eier, administrator og de andre rollene utenom de ansatte):
-    nøkkeltallene for fakturaene, «Til oppfølging» (forfalte fakturaer, utkast som kan sendes,
+    nøkkeltallene for fakturaene (Utestående åpner Ubetalt, Forfalt de forfalte, Fakturert denne
+    måneden fakturaene fra måneden og Utkast utkastene), «Til oppfølging» (forfalte fakturaer, utkast som kan sendes,
     timer som venter på godkjenning, vaktbytter, søknader om å overføre ferie og om
     avspasering, vakter uten ansatt de neste sju dagene, lønnskjøringer som ikke er godkjent, og
     punktene i månedsavslutningen for forrige måned som ikke er i orden), «I dag» (hvem som er

@@ -77,6 +77,7 @@ import { grunnSkjema, meldSlettingTilAdmin, slettOrganisasjon } from "./slettOrg
 
 const uuid = z.string().uuid();
 const datoS = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "må være ÅÅÅÅ-MM-DD");
+const maanedS = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Ugyldig måned");
 const tekstS = (maks = 500) => z.string().trim().max(maks);
 const valgfriTekst = (maks = 500) => tekstS(maks).nullish().transform((v) => (v === "" ? null : v ?? null));
 // E-postadresser for kopi; like adresser (uansett store/små bokstaver) tas med én gang.
@@ -890,6 +891,16 @@ export function lagApi() {
     if (type) {
       verdier.push(type);
       vilkar.push(`f.type = $${verdier.length}`);
+    }
+    // Forfalt: de ubetalte fakturaene der forfallsdatoen er passert (som feltet forfalt).
+    if (c.req.query("forfalt") === "1") vilkar.push(`f.status = 'utstedt' and f.type = 'faktura' and f.forfallsdato < faktura.i_dag()`);
+    // Måned (ÅÅÅÅ-MM): fakturaene og kreditnotaene med fakturadato i måneden, uten utkastene. Det er
+    // dem kortet «Fakturert denne måneden» på oversikten summerer.
+    const maaned = c.req.query("maaned");
+    if (maaned !== undefined) {
+      verdier.push(`${maanedS.parse(maaned)}-01`);
+      const n = verdier.length;
+      vilkar.push(`f.status <> 'utkast' and f.fakturadato >= $${n}::date and f.fakturadato < $${n}::date + interval '1 month'`);
     }
     return c.json(
       await bruk(c, (db) =>
