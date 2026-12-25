@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Admin Konsoll",
   "short_name": "Admin Konsoll",
-  "description": "Faktura, lønn, personal og regnskap for norske bedrifter, samlet i én konsoll.",
+  "description": "Faktura, lønn og personal for norske bedrifter, samlet i én konsoll.",
   "lang": "nb",
   "dir": "ltr",
   "start_url": "/",

@@ -12,7 +12,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { config } from "./config.js";
-import { alle, en, somBetrodd, somBruker, somSystem, type Db } from "./db.js";
+import { alle, en, hentPool, somBetrodd, somBruker, somSystem, type Db } from "./db.js";
 import { ApiFeil } from "./feil.js";
 import { adminBekreftEpost, adminSendBekreftelse } from "./epostbekreftelse.js";
 import { orgnr as visOrgnr } from "./regler.js";
@@ -20,40 +20,56 @@ import { leggIKo } from "./tjenester.js";
 import { slaOppEnhet } from "./verifisering.js";
 
 // Modulene (Faktura, Personal, Lønn, Regnskap og de som kommer), for registreringen: åpent, og
-// husket fem minutter. Med modulen hver bygger på (Lønn på Personal), kjernen (funksjonen modulen
-// slås av og på med), og om den kommer snart (ikke klar ennå i denne installasjonen,
-// config.kommerSnart).
-type ModulRad = { kode: string; navn: string; beskrivelse: string; krever: string | null; kjerne: string };
-export type Modul = ModulRad & { kommer_snart: boolean };
-let modulMinne: { tid: number; liste: Promise<ModulRad[]> } | undefined;
+// husket fem minutter. Med modulen hver bygger på (Lønn på Personal) og kjernen (funksjonen modulen
+// slås av og på med). Modulene som ikke er lansert i denne installasjonen (config.skjulteModuler),
+// er ikke med: de er skjult for alle, også for plattformadministratoren.
+export type Modul = { kode: string; navn: string; beskrivelse: string; krever: string | null; kjerne: string };
+export const erSkjult = (modul: string) => config.skjulteModuler.includes(modul);
+let modulMinne: { tid: number; liste: Promise<Modul[]> } | undefined;
 export async function hentModuler(): Promise<Modul[]> {
   if (!modulMinne || Date.now() - modulMinne.tid > 5 * 60_000) {
-    const liste = somSystem((db) => alle<ModulRad>(db, "select kode, navn, beskrivelse, krever, kjerne from faktura.moduler order by rekkefolge"));
+    const liste = somSystem((db) => alle<Modul>(db, "select kode, navn, beskrivelse, krever, kjerne from faktura.moduler order by rekkefolge"));
     modulMinne = { tid: Date.now(), liste };
     liste.catch(() => (modulMinne = undefined));
   }
-  return (await modulMinne.liste).map((m) => ({ ...m, kommer_snart: config.kommerSnart.includes(m.kode) }));
+  return (await modulMinne.liste).filter((m) => !erSkjult(m.kode));
 }
 export const modulKoder = z.array(z.string().regex(/^[a-z_]{2,30}$/, "Ukjent modul")).min(1, "Velg minst én modul").max(20);
 // «Faktura og Bemanning»
 export const opplisting = (navn: string[]) => (navn.length < 2 ? (navn[0] ?? "") : `${navn.slice(0, -1).join(", ")} og ${navn.at(-1)}`);
 
-// En ny bruker kan ikke velge moduler som kommer snart (de vises med «Kommer snart» i appen).
-// Plattformadministratoren kan likevel gi dem når kontoen godkjennes eller senere.
-export async function avvisKommerSnart(koder: string[]) {
-  const snart = koder.filter((k) => config.kommerSnart.includes(k));
-  if (!snart.length) return;
-  const moduler = await hentModuler().catch(() => [] as Modul[]);
-  const navn = snart.map((k) => moduler.find((m) => m.kode === k)?.navn ?? k);
-  throw new ApiFeil(400, `${opplisting(navn)} kommer snart og kan ikke velges ennå.`);
+// En skjult modul finnes ikke for brukerne: den kan ikke velges ved registreringen eller gis når
+// kontoen godkjennes.
+export function avvisSkjulte(koder: string[]) {
+  if (koder.some(erSkjult)) throw new ApiFeil(400, "Ukjent modul");
 }
-// Navnene på modulene til en bruker, i modulenes rekkefølge (RLS: egne, eller betrodd).
+
+// Når API-et starter (main.ts): hvilke moduler som er skjult, til databasen
+// (0130_skjulte_moduler.sql), så funksjonene i dem er av også for workeren og databasefunksjonene.
+// Prøver på nytt noen ganger om databasen ikke svarer ennå; til det lykkes, gjelder det som sist ble
+// skrevet.
+export async function skrivSkjulteModuler(forsok = 5, pause = 2000): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await (await hentPool()).query("select faktura.sett_skjulte_moduler($1)", [config.skjulteModuler]);
+      modulMinne = undefined;
+      return;
+    } catch (e) {
+      if (i >= forsok) throw e;
+      await new Promise((r) => setTimeout(r, pause * i));
+    }
+  }
+}
+
+// Navnene på modulene til en bruker, i modulenes rekkefølge, uten de skjulte (RLS: egne, eller
+// betrodd).
 const modulnavn = async (db: Db, bruker: string) =>
   (
     await alle<{ navn: string }>(
       db,
-      "select m.navn from faktura.bruker_moduler b join faktura.moduler m on m.kode = b.modul where b.bruker_id = $1 order by m.rekkefolge",
-      [bruker],
+      `select m.navn from faktura.bruker_moduler b join faktura.moduler m on m.kode = b.modul
+        where b.bruker_id = $1 and m.kode <> all ($2::text[]) order by m.rekkefolge`,
+      [bruker, config.skjulteModuler],
     )
   ).map((m) => m.navn);
 
@@ -169,6 +185,7 @@ export function kontoAdminRuter() {
     const k = z
       .object({ godkjent: z.boolean(), grunn: z.string().trim().max(500).optional(), moduler: modulKoder.optional(), verifiser_org: z.boolean().optional() })
       .parse(await c.req.json().catch(() => ({})));
+    if (k.moduler) avvisSkjulte(k.moduler);
     const medOrg = k.godkjent && (k.verifiser_org ?? true);
     // Enhetsregisteret før transaksjonen (et nettverkskall skal ikke holde den åpen), og bare noen
     // sekunder: svarer det ikke, lages organisasjonen med navnet fra registreringen.

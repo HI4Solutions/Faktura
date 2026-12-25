@@ -11,7 +11,7 @@ type Type = "foretak" | "privatperson" | "regnskapsbyraa";
 // Valgene øverst i skjemaet. Uten organisasjonsnummer (privatperson) er det bare Faktura
 // (0119_uten_orgnr.sql); nummeret kan legges inn senere under Innstillinger → Organisasjon.
 const TYPER: { type: Type; navn: string; tekst: string }[] = [
-  { type: "foretak", navn: "Foretak", tekst: "AS, enkeltpersonforetak og andre med organisasjonsnummer. Faktura, Personal, Lønn og Regnskap." },
+  { type: "foretak", navn: "Foretak", tekst: "AS, enkeltpersonforetak og andre med organisasjonsnummer. Alle modulene." },
   {
     type: "privatperson",
     navn: "Privatperson",
@@ -121,7 +121,7 @@ export function NyOrganisasjon({ avbryt, opprettet, forslag }: { avbryt?: () => 
       </fieldset>
       {privat ? (
         <p className="liten dempet">
-          Fakturaene sendes i ditt navn. Personal, Lønn og Regnskap krever organisasjonsnummer: får du det senere (f.eks. et
+          Fakturaene sendes i ditt navn. De andre modulene krever organisasjonsnummer: får du det senere (f.eks. et
           enkeltpersonforetak), legger du det inn under Innstillinger → Organisasjon, så blir resten tilgjengelig. Har du
           enkeltpersonforetak allerede, velg «Foretak»; der kan du velge å sende fakturaene med ditt eget navn.
         </p>
