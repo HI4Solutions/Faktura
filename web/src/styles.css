@@ -224,24 +224,21 @@ strong { font-weight: 650; }
 .meny .bunn button { background: transparent; border-color: rgba(255, 255, 255, 0.12); color: var(--meny-tekst); padding: 7px; }
 .meny .bunn button:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); color: #fff; }
 
-/* Utseende (som systemet, lyst eller mørkt): i toppfeltet på mobil og nederst i menyen på
-   PC, begge på mørk bunn. */
+/* Utseende (som systemet, lyst eller mørkt): én knapp som bytter (TemaBryter.tsx). I toppfeltet
+   på mobil ser den ut som «Logg ut» ved siden av, og bare ikonet vises; nederst i menyen på PC
+   står navnet på valget ved ikonet. Begge på mørk bunn. */
 .meny-tema {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 4px 0 12px 10px; color: var(--meny-dempet); font-size: 0.8rem; font-weight: 600;
 }
 .meny-tema + .bunn { margin-top: 0; }
-.temabryter {
-  flex: none; display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.16);
+.meny-tema .temaknapp {
+  flex: none; gap: 7px; padding: 6px 11px 6px 9px; font-size: 0.8rem; background: transparent;
+  border-color: rgba(255, 255, 255, 0.12); color: var(--meny-tekst); box-shadow: none; -webkit-tap-highlight-color: transparent;
 }
-.temabryter button {
-  width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center; border: 0; border-radius: 9px;
-  background: transparent; color: rgba(255, 255, 255, 0.6); box-shadow: none; -webkit-tap-highlight-color: transparent;
-}
-.temabryter button:hover:not(:disabled) { color: #fff; background: rgba(255, 255, 255, 0.08); }
-.temabryter button.valgt, .temabryter button.valgt:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); color: #fff; }
-.temabryter button:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
+.meny-tema .temaknapp:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+.meny-tema .temaknapp:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
+.mobiltopp .temaknapp-navn { display: none; }
 
 /* Undermenyen: sidene i modulen, på lys bunn ved siden av den smale hovedmenyen (på mobil i
    skuffen). */
@@ -341,6 +338,7 @@ strong { font-weight: 650; }
     width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; border-radius: 11px;
   }
   .mobiltopp button.ikon:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.4); }
+  .mobiltopp button.ikon:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
 
   .bunnmeny {
     display: flex; align-items: stretch; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
@@ -459,7 +457,6 @@ strong { font-weight: 650; }
     .mobiltopp .logo-knapp { padding-right: 0; }
     /* Logoen får plass ved siden av knappene også på 320 punkter. */
     .mobiltopp .logo-merkevare { height: 25px; width: auto; }
-    .mobiltopp .temabryter button { width: 28px; }
     .mobiltopp .topp-knapper { gap: 6px; }
   }
   .innhold {
@@ -762,12 +759,7 @@ button.oye:active:not(:disabled) { transform: none; }
   }
   :root:not([data-tema="mork"]) .mobiltopp button.ikon { background: #fcfcfd; color: #1f3fae; border-color: #a9b9ee; border-radius: 2px; }
   :root:not([data-tema="mork"]) .mobiltopp button.ikon:hover:not(:disabled) { background: #eef2fd; border-color: #2f56d8; }
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter { background: #eef2fd; border-color: #a9b9ee; border-radius: 2px; }
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter button { color: #5d6a92; border-radius: 1px; }
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter button:hover:not(:disabled) { color: #1f3fae; background: #fff; }
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter button.valgt,
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter button.valgt:hover:not(:disabled) { background: #2f56d8; color: #fff; }
-  :root:not([data-tema="mork"]) .mobiltopp .temabryter button:focus-visible { box-shadow: 0 0 0 2px #2f56d8; }
+  :root:not([data-tema="mork"]) .mobiltopp button.ikon:focus-visible { box-shadow: 0 0 0 2px #2f56d8; }
 }
 
 
