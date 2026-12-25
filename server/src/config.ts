@@ -167,6 +167,10 @@ export const config = {
   // Plattformadministratorer (e-post, kommaseparert). Kan verifisere og sperre organisasjoner.
   adminEposter: (valgfri("ADMIN_EPOSTER") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 
+  // Repoet i GitHub som rulles ut fra: Plattform → Drift publiserer derfra til produksjon
+  // (publisering.ts).
+  githubRepo: valgfri("GITHUB_REPO") ?? "HI4Solutions/Faktura",
+
   // Kun i tester: egen tilkobling som workerens rolle, se scripts/test-db.sh.
   systemDatabaseUrl: process.env.NODE_ENV !== "production" ? valgfri("SYSTEM_DATABASE_URL") : undefined,
 

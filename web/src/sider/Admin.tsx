@@ -15,6 +15,7 @@ import { ModulValg, iLista, modulnavn, opplisting, useModuler, type Modul } from
 import { SlettOrganisasjon } from "../slettOrg";
 import { aarFraFilnavn, lesTrekktabellFil } from "../trekktabeller";
 import { SkattekortOppsett } from "./Skattekort";
+import { Publisering } from "./Publisering";
 
 type Org = {
   id: string;
@@ -1738,6 +1739,8 @@ function Drift({ apne }: { apne: (id: string) => void }) {
         </button>
       </div>
       <div className="admin-drift">
+        <Publisering />
+
         <section className="kort">
           <h2>Hendelser</h2>
           {d.utboks.venter === 0 ? (

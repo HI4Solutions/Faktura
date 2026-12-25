@@ -16,12 +16,13 @@ Testflaten har merket «Testflate» øverst på alle sider og «Test ·» foran 
 
 ## Slik rulles det ut
 
-En push til main går gjennom testene, så til testflaten og så til produksjon (Utrulling,
-`deploy.yml` og `rull-ut.yml`; Infrastruktur, `infra.yml` og `terraform.yml`). Produksjon venter på
-testflaten, og feiler den, rulles ikke produksjon ut. Har miljøet «produksjon» i GitHub
-«Required reviewers», venter produksjon også på godkjenning: Actions → kjøringen → «Review
-deployments». Er testflaten ikke satt opp (miljøet «test» har ikke `MILJO=test`), rulles
-produksjon ut alene, som før.
+En pull request som slås sammen (eller en push til main), går gjennom testene, så til testflaten og
+så til produksjon (Utrulling, `deploy.yml` og `rull-ut.yml`; Infrastruktur, `infra.yml` og
+`terraform.yml`). Produksjon venter på testflaten, og feiler den, rulles ikke produksjon ut. Har
+miljøet «produksjon» i GitHub «Required reviewers», venter produksjon også på godkjenning. Den gir
+du i appen, med knappen «Publiser til produksjon» under Plattform → Drift (under), eller i GitHub:
+Actions → kjøringen → «Review deployments». Er testflaten ikke satt opp (miljøet «test» har ikke
+`MILJO=test`), rulles produksjon ut alene, som før.
 
 Produksjonens variabler ligger i repoet, og utrullingen ser etter `GCP_PROJECT_ID` der.
 Variablene i et miljø i GitHub går foran dem i repoet. Testflaten må derfor ha sine egne verdier
@@ -30,6 +31,41 @@ utrullingen før noe skjer (`miljoer.yml`). Det som ellers skiller miljøene, st
 `infra/terraform/miljo/`: domenet, databasestørrelsen, hvor lenge PDF-ene oppbevares, modulene som
 ikke er klare ennå (under), og at testflaten alltid bruker testmiljøene til Skatteetaten, Altinn og
 NAV, uansett hva `SKATTEETATEN_MILJO` er satt til.
+
+## Publisere til produksjon
+
+Til daglig: slå sammen pull requesten i GitHub. Den går til testflaten av seg selv. Test på
+app.test.adminkonsoll.no, og trykk så Plattform → Drift → «Publiser til produksjon». Da kommer det
+som er på testflaten, i produksjon. Kortet (`web/src/sider/Publisering.tsx`, serveren i
+`server/src/publisering.ts`) viser:
+
+- Hva som er i produksjon og på testflaten (pull requesten, commiten og utrullingen), og
+  endringene som kommer med: pull requestene og det som er lagt rett på main siden produksjon.
+- Fremdriften mens det publiseres (stegene i utrullingen), og det som har feilet i testene, på
+  testflaten eller i produksjon, med lenke til kjøringen.
+
+Knappen godkjenner jobben for produksjon i GitHub (miljøet «produksjon»), slik «Review deployments»
+gjør. Venter Terraform også (Infrastruktur fra main), godkjennes den først, og appen når den er
+ferdig, så de nye bildene og migreringene får infrastrukturen de trenger. Feiler Terraform, publiseres
+ikke appen. GitHub ruller ut én om gangen: eldre kjøringer som venter på godkjenning, holder igjen den
+nye, så de avvises (en plan for en pull request som endrer Terraform, bare når infrastrukturen
+publiseres). Er noe annet kommet til siden siden ble lastet (en nyere versjon på testflaten, eller
+noe er godkjent i GitHub), stopper publiseringen før noe er godkjent eller avvist, og du trykker på
+nytt.
+
+**Nøkkelen (én gang, og så hvert år).** Appen trenger en GitHub-nøkkel fra kontoen som står under
+«Required reviewers» (punkt 8 under). Lenken i kortet lager den med navnet, utløpet (ett år) og
+tilgangene fylt ut: Actions: Read-only, Contents: Read-only og Deployments: Read and write. Under
+«Repository access» velger du «Only select repositories» og Faktura. Bare «fine-grained» nøkler
+godtas (de begynner med `github_pat_`). Nøkkelen sjekkes hos GitHub, krypteres med den samme
+KMS-nøkkelen som tokenene til integrasjonene (`integrasjonstokens`), og kan ikke leses ut igjen: API-et
+kan bare kryptere, og det er workeren som dekrypterer den og snakker med GitHub. Kortet varsler to uker
+før den utløper; lag en ny med lenken og trykk «Bytt nøkkel».
+
+Hver installasjon har sin egen database, så nøkkelen legges inn i den appen du publiserer fra.
+Knappen virker i begge, siden det er GitHub som ruller ut. Bruk testflaten: der tester du, og der
+publiserer du fra. Repoet er offentlig, så kommentarene på godkjenningene i GitHub har ingen navn;
+hvem som publiserte, står i appen.
 
 ## Moduler som ikke er klare
 
@@ -106,6 +142,8 @@ Utrulling → Run workflow).
    til på nytt (godkjenn i Altinn TT02).
 8. **Godkjenning før produksjon.** Settings → Environments → `produksjon` (finnes etter den første
    utrullingen) → Required reviewers → deg selv. Fra da av venter produksjon på at du godkjenner.
+   Legg så inn GitHub-nøkkelen under Plattform → Drift på testflaten, og publiser derfra
+   («Publisere til produksjon» over).
 
 ### Testbedriften
 

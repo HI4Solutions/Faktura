@@ -32,6 +32,7 @@ import { varsleAarsoversikter } from "./lonnAarsoversikt.js";
 import { varsleTrekktabeller } from "./trekktabeller.js";
 import { sendEpostbekreftelse } from "./epostbekreftelse.js";
 import { slettUtloptMateriale } from "./oppbevaring.js";
+import { fortsettPublisering, oppdaterPubliseringsstatus, startPublisering } from "./publisering.js";
 
 // Workeren nås bare av Cloud Scheduler, Cloud Tasks og Pub/Sub. Cloud Run sjekker
 // OIDC-tokenet (roles/run.invoker) før forespørselen kommer hit.
@@ -191,6 +192,9 @@ export async function kjorOppgave(o: Oppgave & { oppgave_id: string }) {
   if (o.type === "mva-tilbakemelding") return hentMvaTilbakemelding(o.org_id, o.innsending_id, o.forsok);
   if (o.type === "aordning-hent") return void (await hentFraAordningen(o.org_id, o.bestilling, o.forsok, o.maaned));
   if (o.type === "rapport-send") return sendRapporter(o);
+  if (o.type === "publisering-status") return oppdaterPubliseringsstatus();
+  if (o.type === "publisering-publiser") return startPublisering(o);
+  if (o.type === "publisering-fortsett") return fortsettPublisering(o);
   if (o.type === "epostbekreftelse") return sendEpostbekreftelse(o);
   return sendEpost(o);
 }
@@ -714,6 +718,24 @@ export function lagWorker() {
       })
       .parse(await c.req.json());
     return c.json((await hentFraAordningen(o.org_id, o.bestilling, o.forsok, o.maaned)) ?? { ok: true });
+  });
+
+  // Publisering til produksjon (publisering.ts): ny status fra GitHub, publiseringen og neste steg.
+  // Feilene lagres på publiseringen (og vises på Drift-siden), så Cloud Tasks prøver ikke på nytt.
+  app.post("/oppgaver/publisering-status", async (c) => {
+    await oppdaterPubliseringsstatus();
+    return c.json({ ok: true });
+  });
+  app.post("/oppgaver/publisering-publiser", async (c) => {
+    const kjoring = z.number().int().positive().nullable();
+    const o = z.object({ id: z.string().uuid(), utrulling: kjoring, infrastruktur: kjoring, oppgave_id: z.string() }).parse(await c.req.json());
+    await startPublisering(o);
+    return c.json({ ok: true });
+  });
+  app.post("/oppgaver/publisering-fortsett", async (c) => {
+    const o = z.object({ id: z.string().uuid(), forsok: z.number().int().min(0).max(1000), oppgave_id: z.string() }).parse(await c.req.json());
+    await fortsettPublisering(o);
+    return c.json({ ok: true });
   });
 
   // Rapportmodulen: rapporter på e-post til regnskapsføreren.
