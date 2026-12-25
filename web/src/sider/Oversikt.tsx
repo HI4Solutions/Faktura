@@ -178,7 +178,7 @@ export function Oversikt() {
       {faktura && org?.verifisering === "ny" && !org.orgnr && (
         <div className="melding info">
           {org.type === "privatperson" ? "Du fakturerer som privatperson" : "Organisasjonen har ikke organisasjonsnummer"}: opptil 20
-          fakturaer og 50 000 kr per måned, og bare Faktura. De andre modulene krever organisasjonsnummer.{" "}
+          fakturaer og 50 000 kr per måned, og bare Faktura. Personal, Lønn og Regnskap krever organisasjonsnummer.{" "}
           {erAdmin(org) && <Link to="/innstillinger?fane=organisasjon">Legg inn organisasjonsnummer</Link>}
         </div>
       )}

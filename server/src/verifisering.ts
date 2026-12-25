@@ -353,13 +353,10 @@ export function adminRuter() {
   r.get("/organisasjoner/:id", async (c) => {
     const d = await somBetrodd(c.get("bruker").id, async (db) => {
       const d = (await en<{ d: any }>(db, "select faktura.admin_organisasjon($1) as d", [id(c)]))?.d;
-      // Med hvilke funksjoner som virker uten organisasjonsnummer (0119_uten_orgnr.sql), og uten
-      // funksjonene i modulene som er skjult i installasjonen (config.skjulteModuler, kontoer.ts).
+      // Med hvilke funksjoner som virker uten organisasjonsnummer (0119_uten_orgnr.sql).
       if (Array.isArray(d?.funksjoner)) {
         const uten = new Set((await alle<{ kode: string }>(db, "select kode from faktura.funksjoner where uten_orgnr")).map((f) => f.kode));
-        d.funksjoner = d.funksjoner
-          .filter((f: { modul: string }) => !config.skjulteModuler.includes(f.modul))
-          .map((f: { kode: string }) => ({ ...f, uten_orgnr: uten.has(f.kode) }));
+        d.funksjoner = d.funksjoner.map((f: { kode: string }) => ({ ...f, uten_orgnr: uten.has(f.kode) }));
       }
       return d;
     });

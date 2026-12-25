@@ -144,7 +144,7 @@ slik:
 - Ikke skriv at Admin Konsoll «fører regnskapet», «bokfører for dere», «gjør årsoppgjøret», lager
   «ferdig regnskap» eller at noe «går av seg selv» uten at kunden har satt det opp og godkjent det.
 - Bruksvilkårene har egen paragraf om dette («Programvare, ikke regnskapsføring»), og forsiden sier det
-  under Spørsmål og svar og i del 5 («Dere godkjenner»).
+  under Spørsmål og svar og i del 5 («Dere eier regnskapet»).
 
 Forsiden nevner ikke leverandørene våre ved navn (som Recommand, Enable Banking og Google), og
 eksemplene bruker oppdiktede virksomheter. Leverandørene står i underleverandørene, personvern-
@@ -167,10 +167,9 @@ testflaten ligger nettstedet på `test.adminkonsoll.no`, med testappen under `/a
   worker er `sw.js`, og alt nettstedet ikke har selv, åpner appen. I forhåndsvisningen peker de til
   appens hoveddomene. På testflaten får sidene `X-Robots-Tag: noindex`.
 - `canonical`, `sitemap.xml` og `og:url` bruker `https://adminkonsoll.no` som rot.
-- Nettstedet viser bare modulene som er lansert i produksjon: Faktura, Personal og Lønn. Regnskap er
-  skjult i produksjon (`kommer_snart` i `infra/terraform/miljo/produksjon.tfvars`) og står ikke på
-  nettstedet, heller ikke på testflaten, så den viser det samme som produksjon. Når Regnskap lanseres,
-  legges modulen inn igjen her (forsiden, `og-bilde.png` og statussiden); se
+- En modul som ikke er klar ennå, får merket «Kommer snart» (`data-kommer-snart="<modul>"`, skjult
+  som standard). Publiseringen viser det for modulene i `KOMMER_SNART` på API-et (`kommer_snart` i
+  `infra/terraform/miljo/<miljø>.tfvars`, i produksjon nå Regnskap); se
   [docs/miljoer.md](../docs/miljoer.md), «Moduler som ikke er klare».
 - `felles.css` og `nettsted.js` får en kontrollsum av innholdet i adressen (`felles.css?v=…`) når de
   publiseres. Sidene hentes alltid på nytt, men stilarket lagres en time, og en ny side med et gammelt

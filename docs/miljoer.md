@@ -33,25 +33,19 @@ NAV, uansett hva `SKATTEETATEN_MILJO` er satt til.
 
 ## Moduler som ikke er klare
 
-En modul som ikke er lansert for kundene i en installasjon, står i `kommer_snart` i
+En modul som ikke er klar for kundene i en installasjon, står i `kommer_snart` i
 `infra/terraform/miljo/<miljø>.tfvars`. I produksjon er det nå Regnskap (`kommer_snart =
-["regnskap"]`); testflaten har alle modulene. Terraform gir lista til API-et som `KOMMER_SNART`, og da
-er modulen skjult:
+["regnskap"]`); testflaten har alle modulene. Terraform gir lista til API-et som `KOMMER_SNART`, og da:
 
-- Den står ikke blant modulene når kontoen lages, og den kan ikke velges der eller gis når kontoen
-  godkjennes, heller ikke av plattformadministratoren (API-et sier nei også utenom skjemaene).
-- Plattformadministratoren ser den ikke der kontoer godkjennes og funksjonene gis (Plattform →
-  Organisasjoner).
-- Funksjonene i modulen er av for alle organisasjonene (`faktura.har_funksjon`, migrering 0130):
-  menyene, sidene, rapportene og API-et for dem er borte, og bakgrunnsjobbene (for Regnskap
-  månedsavslutningen, bokføringen av salget, bankavstemmingen og kravene fra Skatteetaten) hopper
-  over dem. API-et skriver lista til databasen (`faktura.moduler.skjult`) hver gang det starter.
-- Nettstedet nevner den ikke (se `landingsside/README.md`), heller ikke på testflaten.
+- har modulen merket «Kommer snart» når kontoen lages, og nye kontoer kan ikke velge den (API-et sier
+  nei også utenom skjemaet);
+- er den merket der plattformadministratoren godkjenner kontoer og gir moduler til organisasjonene
+  (Plattform → Organisasjoner), og der kan den fortsatt gis, f.eks. til en testkunde;
+- har den merket på nettstedet (Rull ut leser `KOMMER_SNART` fra API-et når nettstedet publiseres).
 
-Dataene og valgene (`org_funksjoner`) blir liggende, så organisasjoner som hadde modulen, får den
-tilbake som før når den lanseres. Når modulen er klar: fjern den fra lista, kjør Infrastruktur fra
-main (og godkjenn produksjon), legg modulen inn igjen på nettstedet, og kjør Utrulling (Actions →
-Utrulling → Run workflow).
+Organisasjoner som alt har modulen, beholder den. Når modulen er klar: fjern den fra lista, kjør
+Infrastruktur fra main (og godkjenn produksjon), og så Utrulling (Actions → Utrulling → Run
+workflow), så nettstedet publiseres uten merket.
 
 ## Sette opp testflaten (din del)
 

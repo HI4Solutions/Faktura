@@ -27,7 +27,7 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
   const olga = "Bearer test:uid-konto-olga:olga.konto@server.test:mfa:Olga%20Org:venter";
   const pia = "Bearer test:uid-konto-pia:pia.konto@server.test:mfa:Pia%20Person:venter";
   const rune = "Bearer test:uid-konto-rune:rune.konto@server.test:mfa:Rune%20Register:venter";
-  // Ber om en modul som er skjult her (KOMMER_SNART).
+  // Ber om en modul som kommer snart (KOMMER_SNART).
   const sven = "Bearer test:uid-konto-sven:sven.konto@server.test:mfa:Sven%20Snart:venter";
 
   const kall = async (m: string, sti: string, hvem: string | null, k?: unknown) => {
@@ -61,40 +61,29 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
     expect(r.data[1]).toMatchObject({ navn: "Personal", beskrivelse: expect.stringContaining("vaktplan") });
     expect(r.data[2]).toMatchObject({ navn: "Lønn", krever: "personal" });
     expect(r.headers.get("cache-control")).toContain("max-age");
+    // Uten KOMMER_SNART kommer ingen snart.
+    expect(r.data.every((m: any) => m.kommer_snart === false)).toBe(true);
   });
 
-  it("en modul som ikke er lansert her (KOMMER_SNART), er skjult: ikke i lista eller administrasjonen, og ingen kan velge den", async () => {
-    const for_ = [...config.skjulteModuler];
-    config.skjulteModuler.splice(0, config.skjulteModuler.length, "regnskap");
+  it("en modul som kommer snart, er merket, og en ny bruker kan ikke velge den; plattformadministratoren kan gi den", async () => {
+    const for_ = [...config.kommerSnart];
+    config.kommerSnart.splice(0, config.kommerSnart.length, "regnskap");
     try {
       const moduler = (await kall("GET", "/api/offentlig/moduler", null)).data;
-      expect(moduler.map((m: any) => m.kode)).toEqual(["faktura", "personal", "lonn"]);
+      expect(moduler.filter((m: any) => m.kommer_snart).map((m: any) => m.kode)).toEqual(["regnskap"]);
       const r = await kall("PATCH", "/api/meg", sven, { moduler: ["faktura", "regnskap"] });
       expect(r.status).toBe(400);
-      expect(r.data.error).toBe("Ukjent modul");
+      expect(r.data.error).toBe("Regnskap kommer snart og kan ikke velges ennå.");
       expect((await kall("GET", "/api/meg", sven)).data.bruker.moduler).toEqual([]);
       expect(tilAdmin("sven.konto@server.test")).toHaveLength(0);
       expect((await kall("PATCH", "/api/meg", sven, { moduler: ["faktura"] })).data).toMatchObject({ moduler: ["faktura"] });
       expect(tilAdmin("sven.konto@server.test").map((x) => x.tekst)).toEqual([expect.stringContaining("Moduler: Faktura")]);
-      // Plattformadministratoren kan heller ikke gi den, og ser den ikke i funksjonene.
+      // Plattformadministratoren kan likevel godkjenne kontoen med Regnskap.
       const id = (await kall("GET", "/api/admin/kontoer", admin)).data.find((v: any) => v.epost === "sven.konto@server.test").id;
-      const nei = await kall("POST", `/api/admin/brukere/${id}/godkjenning`, admin, { godkjent: true, moduler: ["faktura", "regnskap"] });
-      expect(nei.status).toBe(400);
-      expect(nei.data.error).toBe("Ukjent modul");
-      const f = (await kall("GET", "/api/admin/funksjoner", admin)).data;
-      expect(f.moduler.map((m: any) => m.kode)).toEqual(["faktura", "personal", "lonn"]);
-      expect(f.funksjoner.map((x: any) => x.kode)).not.toContain("regnskap");
-      expect(f.funksjoner.map((x: any) => x.kode)).toContain("lonn");
-      expect(f.organisasjoner.length).toBeGreaterThan(0);
-      expect(f.organisasjoner.some((o: any) => o.aktive.includes("regnskap"))).toBe(false);
-      const o = (await kall("GET", "/api/admin/organisasjoner", admin)).data[0];
-      const detaljer = (await kall("GET", `/api/admin/organisasjoner/${o.id}`, admin)).data;
-      expect(detaljer.funksjoner.map((x: any) => x.kode)).not.toContain("regnskap");
-      expect(detaljer.funksjoner.map((x: any) => x.kode)).toContain("faktura");
-      const g = await kall("POST", `/api/admin/brukere/${id}/godkjenning`, admin, { godkjent: true, moduler: ["faktura"] });
-      expect(g.data).toMatchObject({ status: "godkjent", moduler: ["Faktura"] });
+      const g = await kall("POST", `/api/admin/brukere/${id}/godkjenning`, admin, { godkjent: true, moduler: ["faktura", "regnskap"] });
+      expect(g.data).toMatchObject({ status: "godkjent", moduler: ["Faktura", "Regnskap"] });
     } finally {
-      config.skjulteModuler.splice(0, config.skjulteModuler.length, ...for_);
+      config.kommerSnart.splice(0, config.kommerSnart.length, ...for_);
     }
   });
 
