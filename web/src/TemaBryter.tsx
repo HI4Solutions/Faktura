@@ -1,32 +1,26 @@
-// Bryter for utseendet i toppfeltet (og nederst i sidemenyen på PC): som systemet, lyst
-// eller mørkt. Samme valg som under Innstillinger → App.
-import { settTema, useTema, type Tema } from "./tema";
+// Knappen for utseendet i toppfeltet (og nederst i sidemenyen på PC): hvert trykk bytter mellom
+// systemets, lyst og mørkt utseende (rekkefølgen i nesteTema, tema.ts). Ikonet viser valget. Alle
+// tre valgene står også under Innstillinger → App.
+import { nesteTema, settTema, useSystemMorkt, useTema, type Tema } from "./tema";
 import { IkonMaane, IkonSkjerm, IkonSol } from "./ikoner";
 
-const VALG = [
-  ["system", "System", IkonSkjerm],
-  ["lys", "Lys", IkonSol],
-  ["mork", "Mørk", IkonMaane],
-] as const satisfies readonly (readonly [Tema, string, unknown])[];
+const VALG: Record<Tema, { navn: string; til: string; Ikon: typeof IkonSol }> = {
+  system: { navn: "System", til: "å følge systemet", Ikon: IkonSkjerm },
+  lys: { navn: "Lys", til: "lyst", Ikon: IkonSol },
+  mork: { navn: "Mørk", til: "mørkt", Ikon: IkonMaane },
+};
 
 export function TemaBryter() {
   const tema = useTema();
+  const neste = nesteTema(tema, useSystemMorkt());
+  const { navn, Ikon } = VALG[tema];
+  const tekst = `Utseende: ${navn}. Trykk for ${VALG[neste].til}.`;
   return (
-    <div className="temabryter" role="radiogroup" aria-label="Utseende">
-      {VALG.map(([v, navn, Ikon]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={tema === v}
-          aria-label={navn}
-          title={navn}
-          className={tema === v ? "valgt" : undefined}
-          onClick={() => settTema(v)}
-        >
-          <Ikon storrelse={17} />
-        </button>
-      ))}
-    </div>
+    <button type="button" className="ikon temaknapp" aria-label={tekst} title={tekst} onClick={() => settTema(neste)}>
+      <Ikon storrelse={18} />
+      <span className="temaknapp-navn" aria-hidden="true">
+        {navn}
+      </span>
+    </button>
   );
 }

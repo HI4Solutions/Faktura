@@ -755,7 +755,12 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   på, kan skjules (pila øverst, eller modulen man er i) og åpnes igjen, og fanene på Regnskap
   vises ikke på siden mens den er åpen.
   Tallet på nye beskjeder står ved modulen og siden. Lista ruller, og bunnen (utseendet, navnet og
-  «Logg ut») står fast. Det rollen og modulene ikke gir tilgang til, er ikke med. De ansatte har
+  «Logg ut») står fast. Utseendet er én knapp (`TemaBryter.tsx`): hvert trykk bytter mellom
+  systemets, lyst og mørkt utseende, først til det motsatte av det systemet viser, så til det
+  samme og så til systemet igjen (`nesteTema`, `tema.ts`), så de to første trykkene alltid endrer
+  utseendet. Ikonet viser valget, og på PC står navnet ved. På mobil står knappen i toppfeltet ved
+  «Logg ut». Alle tre valgene står også under Innstillinger → App. Det rollen og modulene ikke
+  gir tilgang til, er ikke med. De ansatte har
   sin egen meny (under Roller). Et regnskapsbyrå har Klienter i stedet for Oversikt og ikke
   Faktura.
 - Menyen på mobil (`web/src/meny.tsx`, under 861 px) har de samme modulene og sidene, men ingen

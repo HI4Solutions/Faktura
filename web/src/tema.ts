@@ -55,6 +55,26 @@ function lytt(f: () => void) {
 }
 export const useTema = () => useSyncExternalStore(lytt, lesTema);
 
+// Om systemet viser mørkt akkurat nå, oppdatert når det bytter.
+export const useSystemMorkt = () =>
+  useSyncExternalStore(
+    (f) => {
+      const m = systemet();
+      m.addEventListener("change", f);
+      return () => m.removeEventListener("change", f);
+    },
+    () => systemet().matches,
+  );
+
+// Neste valg for knappen (TemaBryter.tsx): først det motsatte av det systemet viser, så det samme,
+// så systemet igjen. Da endrer de to første trykkene alltid utseendet.
+export function nesteTema(t: Tema, systemMorkt: boolean): Tema {
+  const motsatt: Tema = systemMorkt ? "lys" : "mork";
+  if (t === "system") return motsatt;
+  if (t === motsatt) return systemMorkt ? "mork" : "lys";
+  return "system";
+}
+
 // Følg systemet når det bytter (f.eks. mørkt om kvelden) så lenge valget er «System».
 export function startTema() {
   brukTema();
