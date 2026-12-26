@@ -1,4 +1,7 @@
+# Søkemotorer og KI-tjenester kan lese hele nettstedet. Appen (/app) har noindex, og API-et er ikke
+# for søkemotorer. Fakta om tjenesten for KI-tjenester: https://adminkonsoll.no/llms.txt
 User-agent: *
 Allow: /
+Disallow: /api/
 
 Sitemap: https://adminkonsoll.no/sitemap.xml

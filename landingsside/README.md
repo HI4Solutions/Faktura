@@ -16,7 +16,8 @@ bygges ikke; filene publiseres som de er.
 | `felles.css` | Felles stil, skriftene, toppen, bunnen og arkene |
 | `nettsted.js` | Måler hvor toppen slutter (`--hode`), sender kontaktskjemaet og går rett til appen når nettstedet åpnes fra Hjem-skjermen av en som er logget inn ([Hjem-skjermen](#hjem-skjermen)). Sideskiftet gjør nettleseren selv. Uten skriptet virker alt |
 | `fonter/` | Inter, Schibsted Grotesk og IBM Plex Mono (SIL Open Font License, lisensene ligger ved) |
-| `robots.txt`, `sitemap.xml`, `og-bilde.png`, `favicon.svg` | SEO og deling |
+| `robots.txt`, `sitemap.xml`, `og-bilde.png`, `favicon.svg` | SEO og deling. `robots.txt` lar søkemotorer og KI-tjenester lese hele nettstedet, men ikke API-et; appen har `noindex` (`web/index.html`), så appens sider og adresser som ikke finnes, ikke kommer i søkemotorene |
+| `llms.txt` | Fakta om tjenesten for KI-tjenester ([llmstxt.org](https://llmstxt.org)): modulene, hvem den er laget for, spørsmålene og svarene, sikkerheten og kontakten. Bare det som står på sidene; rettes når forsiden endres |
 | `ikoner/` | Appens ikon for Hjem-skjermen: symbolet alene (laget med `scripts/lag-ikoner.mjs`, som i `web/public/ikoner`) |
 | `firebase.json` | Firebase Hosting: korte adresser (`/vilkar` → `/vilkar.html`), sikkerhetshoder (CSP på sidene), hurtigbuffer, og alt annet videre til API-et, som sender gamle lenker til appen. Med appen under `/app` får den appens regler i tillegg ([Publisering](#publisering)) |
 

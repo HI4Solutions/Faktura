@@ -17,7 +17,7 @@ export const REGISTRERING: { som: RegistrertSom; navn: string; tekst: string }[]
 export const PERSON_MODULER = ["faktura"];
 
 type Registrering = { registrert_som?: RegistrertSom | null; oppgitt_orgnr?: string | null; oppgitt_orgnavn?: string | null };
-// «organisasjon: Medinnova AS (org.nr. 936 564 046)» eller «person (uten organisasjonsnummer)».
+// «organisasjon: MedInnova AS (org.nr. 936 564 046)» eller «person (uten organisasjonsnummer)».
 // Nummeret brytes ikke over to linjer.
 export function registreringTekst(r: Registrering): string | null {
   if (r.registrert_som === "person") return "person (uten organisasjonsnummer)";
