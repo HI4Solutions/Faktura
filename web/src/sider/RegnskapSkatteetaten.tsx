@@ -2,7 +2,7 @@
 // skatteetaten-krav.md): fanen «Skatteetaten» under Regnskap. Det organisasjonen skylder (forfalt,
 // ikke forfalt, stipulerte renter og saldoen), fristene for mva-meldingen og skattemeldingen, de
 // åpne kravene med forfall og betalingsinformasjon (kontonummer og KID, som kan kopieres), og
-// innbetalingene og utbetalingene det siste året. Hentes hver morgen; «Hent nå» ber workeren hente.
+// innbetalingene og utbetalingene det siste året. Hentes hver mandag; «Hent nå» ber workeren hente.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, hent } from "../api";
@@ -197,7 +197,7 @@ export function Skatteetaten() {
         ) : (
           <p className="liten">
             {/* Tidspunktet er siste vellykkede henting. Avviser Skatteetaten tilgangen, står forklaringen i feilen under. */}
-            Krav og frister hentes fra Skatteetaten hver morgen{sist ? `, sist ${tid(sist)}` : ""}.
+            Krav og frister hentes fra Skatteetaten hver mandag{sist ? `, sist ${tid(sist)}` : ""}.
             {sist && !s.krav.feil && !s.frister.feil && " Siste henting gikk uten feil."}
           </p>
         )}

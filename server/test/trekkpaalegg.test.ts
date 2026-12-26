@@ -268,6 +268,15 @@ describe.skipIf(!process.env.DATABASE_URL)("trekkpålegg fra Skatteetaten i appe
     expect(r.data, JSON.stringify(r.data)).toEqual({ ok: true });
     return kjor("trekkpaalegg-hent");
   };
+  // Planleggingen ved et tidspunkt: om denne organisasjonen ble lagt i kø. forsokt: når påleggene sist ble forsøkt hentet.
+  const forsokt = (t: string | Date) => somSystem((db) => db.query("update faktura.trekkpaalegg_henting set forsokt = $2 where org_id = $1", [org, t]));
+  const sistForsokt = async (): Promise<Date> => (await somSystem((db) => db.query("select forsokt from faktura.trekkpaalegg_henting where org_id = $1", [org]))).rows[0].forsokt;
+  const planlagt = async (naa: string) => {
+    await planleggTrekkpaalegg(new Date(naa));
+    const mine = ko.filter((o) => o.type === "trekkpaalegg-hent" && o.org_id === org).length;
+    ko.splice(0, ko.length, ...ko.filter((o) => o.type !== "trekkpaalegg-hent"));
+    return mine;
+  };
   const slipp = (k: any, ansatt: string) => k.slipper.find((s: any) => s.ansatt_id === ansatt);
   const trekklinjer = (s: any) => (s?.linjer ?? []).filter((l: any) => !l.fjernet && l.lonnsart === "utleggstrekk_samordnet").map((l: any) => [l.tekst, l.belop]);
   const kjoring = async (b: Record<string, unknown>) => {
@@ -390,8 +399,52 @@ describe.skipIf(!process.env.DATABASE_URL)("trekkpålegg fra Skatteetaten i appe
     expect(kall).toEqual([{ sti: "/api/trekkpaalegg/v1", token: "Bearer tok-skatteetaten:trekkpaalegg" }]);
     expect((await status()).henting).toMatchObject({ hentet: expect.any(String), antall: 0, feil: null });
     expect(varsler()).toEqual([]);
-    // Ikke igjen før i morgen tidlig.
+    // Ikke igjen før den 1., 10. eller 20. kl. 06.
     expect(await planleggTrekkpaalegg()).toBe(0);
+  });
+
+  it("hentes igjen den 1., 10. og 20. i måneden fra kl. 06 norsk tid, og en dag som ble hoppet over, tas igjen senere", async () => {
+    const forrige = await sistForsokt();
+    // Vintertid (UTC+1): forsøkt 1.1. kl. 06.30; neste gang 10.1. kl. 06.00 (05.00 UTC).
+    await forsokt("2027-01-01T05:30:00Z");
+    expect(await planlagt("2027-01-09T12:00:00Z")).toBe(0);
+    expect(await planlagt("2027-01-10T04:59:00Z")).toBe(0); // 10.1. kl. 05.59
+    expect(await planlagt("2027-01-10T05:00:00Z")).toBe(1); // 10.1. kl. 06.00
+    expect(await planlagt("2027-01-10T05:01:00Z")).toBe(0); // merket
+    expect(await planlagt("2027-01-19T12:00:00Z")).toBe(0);
+    expect(await planlagt("2027-01-20T05:00:00Z")).toBe(1);
+    expect(await planlagt("2027-01-31T12:00:00Z")).toBe(0);
+    expect(await planlagt("2027-02-01T04:59:00Z")).toBe(0); // 1.2. kl. 05.59: fortsatt 20.1.
+    expect(await planlagt("2027-02-01T05:00:00Z")).toBe(1);
+    // Hjerteslaget stod den 10.: tas den 12.
+    await forsokt("2027-02-05T10:00:00Z");
+    expect(await planlagt("2027-02-12T10:00:00Z")).toBe(1);
+    // Sommertid (UTC+2): 10.4. kl. 06.00 er 04.00 UTC.
+    await forsokt("2027-04-01T04:30:00Z");
+    expect(await planlagt("2027-04-10T03:59:00Z")).toBe(0);
+    expect(await planlagt("2027-04-10T04:00:00Z")).toBe(1);
+    await forsokt(forrige);
+  });
+
+  it("hentes også fra kl. 06 tre dager før lønnsdagen, fram til lønnsdagen, når lønnskjøringen ikke er godkjent", async () => {
+    const forrige = await sistForsokt();
+    // Lønnen for januar utbetales 25.1.: hentes 22.1. fra kl. 06.00 (05.00 UTC), etter hentingen 20.1.
+    const k = await kjoring({ periode: "2027-01", utbetalingsdato: "2027-01-25" });
+    await forsokt("2027-01-20T05:30:00Z");
+    expect(await planlagt("2027-01-21T12:00:00Z")).toBe(0);
+    expect(await planlagt("2027-01-22T04:59:00Z")).toBe(0); // 22.1. kl. 05.59
+    expect(await planlagt("2027-01-22T05:00:00Z")).toBe(1); // 22.1. kl. 06.00
+    expect(await planlagt("2027-01-22T05:01:00Z")).toBe(0); // merket
+    expect(await planlagt("2027-01-25T12:00:00Z")).toBe(0); // hentet 22.1.
+    // Hjerteslaget stod 22.1.: tas fram til lønnsdagen, ikke etter.
+    await forsokt("2027-01-20T05:30:00Z");
+    expect(await planlagt("2027-01-26T10:00:00Z")).toBe(0);
+    expect(await planlagt("2027-01-25T10:00:00Z")).toBe(1);
+    // Uten lønnskjøringen: ikke før 1.2.
+    expect((await api("DELETE", `/api/org/${org}/lonn/kjoringer/${k.id}`)).status).toBe(204);
+    await forsokt("2027-01-20T05:30:00Z");
+    expect(await planlagt("2027-01-22T05:00:00Z")).toBe(0);
+    await forsokt(forrige);
   });
 
   it("påleggene kobles til de ansatte og blir faste trekk; den som ikke er registrert, får en merknad", async () => {

@@ -16,9 +16,9 @@ under «Til oppfølging» på Oversikt. Rapportene «Krav fra Skatteetaten», «
 Skatteetaten» og «Betalinger med Skatteetaten» står under Rapporter → Regnskap, og
 regnskapsføreren kan få dem hver måned.
 
-Krav og frister hentes hver morgen fra kl. 06, med en gang tilgangen er godkjent, og når noen
-trykker «Hent nå» (høyst én gang i minuttet). Eier, administrator og regnskap ser fanen (og en
-egen rolle med Regnskap).
+Krav og frister hentes hver mandag fra kl. 06 (blir mandagen hoppet over, hentes de senere i
+uka), med en gang tilgangen er godkjent, og når noen trykker «Hent nå» (høyst én gang i
+minuttet). Eier, administrator og regnskap ser fanen (og en egen rolle med Regnskap).
 
 Hentingen er av til GitHub-variabelen `KRAV_OG_FRISTER` er satt til `true`. Til da sier fanen
 at funksjonen ikke er slått på, og rapportene vises ikke.

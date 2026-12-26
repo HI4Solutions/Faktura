@@ -403,6 +403,13 @@ export const IkonKontoplan = (p: P) => (
   </Ikon>
 );
 // Drift (plattformen): en pulslinje.
+// Innboksen for plattformen: en konvolutt.
+export const IkonEpost = (p: P) => (
+  <Ikon {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M3.5 6.5l8.5 6.5 8.5-6.5" />
+  </Ikon>
+);
 export const IkonDrift = (p: P) => (
   <Ikon {...p}>
     <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />

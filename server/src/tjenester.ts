@@ -103,7 +103,8 @@ export type Oppgave =
   | { type: "bank-hent"; org_id: string; kobling_id?: string; psu?: { ip: string; agent: string }; kilde?: "automatisk" | "manuell" | "apnet" | "tilkoblet" }
   | { type: "bank-slett"; org_id: string; okt_ider: string[]; alt?: boolean }
   // Skattekort fra Skatteetaten: forespørselen om tilgang i Altinn, statusen på den, hentingen
-  // (daglig: endringene), svaret som ikke var klart, og systemet i Altinns systemregister.
+  // (daglig: endringene, den 1., 10. og 20. i måneden og før lønnsdagen), svaret som ikke var
+  // klart, og systemet i Altinns systemregister.
   | { type: "skattekort-tilgang"; org_id: string }
   | { type: "skattekort-status"; org_id: string }
   | { type: "skattekort-hent"; org_id: string; ansatt_ider?: string[]; daglig?: boolean; aar?: number; kilde?: "godkjent" | "manuell" | "automatisk" | "ansatt" }
@@ -138,6 +139,10 @@ export type Oppgave =
   | { type: "publisering-status" }
   | { type: "publisering-publiser"; id: string; utrulling: number | null; infrastruktur: number | null }
   | { type: "publisering-fortsett"; id: string; forsok: number }
+  // Innboksen for plattformen (innboks.ts): innholdet og vedleggene hentes fra Resend, og
+  // plattformadministratorene varsles første gang (varsle: adressene i ADMIN_EPOSTER, som bare
+  // API-et har).
+  | { type: "innboks-hent"; id: string; varsle?: string[] }
   // Rapportmodulen: rapporter (CSV og PDF) på e-post til regnskapsføreren.
   | {
       type: "rapport-send";
@@ -185,6 +190,7 @@ export const OPPGAVETYPER = [
   "publisering-status",
   "publisering-publiser",
   "publisering-fortsett",
+  "innboks-hent",
   "rapport-send",
 ] as const satisfies readonly Oppgave["type"][];
 const alleOppgavetyper: Exclude<Oppgave["type"], (typeof OPPGAVETYPER)[number]> extends never ? true : never = true;

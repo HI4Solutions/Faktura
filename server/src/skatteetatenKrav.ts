@@ -1,6 +1,6 @@
 // Krav og betalinger og frister fra Skatteetaten i workeren (0112_skatteetaten_krav.sql,
 // docs/skatteetaten-krav.md). Med systembrukeren organisasjonen har gitt systemet i Altinn
-// (tilgangspakken «Krav, betalinger og utlegg») hentes, hver morgen, med en gang tilgangen er
+// (tilgangspakken «Krav, betalinger og utlegg») hentes, hver mandag, med en gang tilgangen er
 // godkjent, og når appen ber om det («Hent nå»):
 //
 //   Krav og betalinger (scopet skatteetaten:kravogbetalinger): de åpne kravene (skatt og avgifter)
@@ -335,23 +335,25 @@ export async function hentKravOgFrister(org: string): Promise<{ krav: boolean; f
 }
 
 // Hvert minutt (hjerteslaget): organisasjonene med tilgangspakken og Regnskap som ikke er hentet
-// ennå (tilgangen er nettopp godkjent), og hver morgen fra kl. 06 de andre. De merkes først, så de
-// ikke legges i kø hvert minutt mens de hentes.
-export async function planleggKravOgFrister(): Promise<number> {
+// ennå (tilgangen er nettopp godkjent), og hver mandag fra kl. 06 de andre: de som ikke er forsøkt
+// siden forrige mandag kl. 06 (norsk tid; stopper hjerteslaget, tas de igjen senere i uka). De
+// merkes først, så de ikke legges i kø hvert minutt mens de hentes. naa: tidspunktet (i testene et
+// annet).
+export async function planleggKravOgFrister(naa = new Date()): Promise<number> {
   if (!config.kravOgFrister) return 0;
   const rader = await somSystem((db) =>
     alle<{ org_id: string }>(
       db,
       `insert into faktura.skatteetaten_krav (org_id, forsokt)
-       select t.org_id, now() from faktura.skattekort_tilgang t
+       select t.org_id, $2::timestamptz from faktura.skattekort_tilgang t
          left join faktura.skatteetaten_krav k on k.org_id = t.org_id
         where t.status = 'godkjent' and $1 = any(t.pakker) and faktura.har_funksjon(t.org_id, 'regnskap')
           and (k.forsokt is null
-               or ((now() at time zone 'Europe/Oslo')::time >= time '06:00'
-                   and k.forsokt < ((now() at time zone 'Europe/Oslo')::date + time '06:00') at time zone 'Europe/Oslo'))
-       on conflict (org_id) do update set forsokt = now()
+               or k.forsokt < (date_trunc('week', ($2::timestamptz at time zone 'Europe/Oslo') - interval '6 hours')
+                               + interval '6 hours') at time zone 'Europe/Oslo')
+       on conflict (org_id) do update set forsokt = excluded.forsokt
        returning org_id`,
-      [KRAV_OG_UTLEGG],
+      [KRAV_OG_UTLEGG, naa],
     ),
   );
   for (const r of rader) await leggIKo({ type: "skatteetaten-hent", org_id: r.org_id });

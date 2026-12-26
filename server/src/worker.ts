@@ -32,6 +32,7 @@ import { varsleAarsoversikter } from "./lonnAarsoversikt.js";
 import { varsleTrekktabeller } from "./trekktabeller.js";
 import { sendEpostbekreftelse } from "./epostbekreftelse.js";
 import { slettUtloptMateriale } from "./oppbevaring.js";
+import { hentInnboksEpost, slettGammelInnboks } from "./innboks.js";
 import { fortsettPublisering, oppdaterPubliseringsstatus, startPublisering } from "./publisering.js";
 
 // Workeren nås bare av Cloud Scheduler, Cloud Tasks og Pub/Sub. Cloud Run sjekker
@@ -195,6 +196,7 @@ export async function kjorOppgave(o: Oppgave & { oppgave_id: string }) {
   if (o.type === "publisering-status") return oppdaterPubliseringsstatus();
   if (o.type === "publisering-publiser") return startPublisering(o);
   if (o.type === "publisering-fortsett") return fortsettPublisering(o);
+  if (o.type === "innboks-hent") return hentInnboksEpost(o);
   if (o.type === "epostbekreftelse") return sendEpostbekreftelse(o);
   return sendEpost(o);
 }
@@ -310,6 +312,13 @@ export async function gjenta() {
     logg("ERROR", "Sletting etter oppbevaringstiden feilet", { feil: (e as Error).message });
   }
 
+  // Innboksen for plattformen: e-post som kom for mer enn 12 måneder siden (innboks.ts).
+  try {
+    await slettGammelInnboks();
+  } catch (e) {
+    logg("ERROR", "Opprydding i innboksen feilet", { feil: (e as Error).message });
+  }
+
   // EHF: hvilke kunder som kan motta EHF, endres sjelden, men kan endres når som helst.
   try {
     await oppdaterEhf();
@@ -317,7 +326,9 @@ export async function gjenta() {
     logg("ERROR", "EHF-oppslag feilet", { feil: (e as Error).message });
   }
 
-  // Skattekort fra Skatteetaten: endringene siden i går (og de ansatte som mangler skattekortet for året).
+  // Skattekort fra Skatteetaten den 1., 10. og 20. i måneden, og tre dager før lønnsdagen når
+  // lønnskjøringen ikke er godkjent: endringene siden sist (og de ansatte som mangler skattekortet
+  // for året).
   try {
     await planleggDagligSkattekort();
   } catch (e) {
@@ -536,6 +547,8 @@ export function lagWorker() {
     return c.json({ ok: true });
   });
 
+  // Mottakerne må være med (bruker_ider, eposter): uten dem gikk et varsel til én ansatt (lønnsslippen,
+  // vakten, beskjeden) til eierne og administratorene i organisasjonen i stedet.
   app.post("/oppgaver/varsel", async (c) => {
     const o = z
       .object({
@@ -543,6 +556,8 @@ export function lagWorker() {
           hendelse: z.string(),
           org_id: z.string().uuid().optional(),
           bruker_id: z.string().uuid().optional(),
+          bruker_ider: z.array(z.string().uuid()).max(10_000).optional(),
+          eposter: z.array(z.string().max(320)).max(100).optional(),
           unntatt: z.string().uuid().optional(),
           tittel: z.string(),
           tekst: z.string(),
@@ -738,6 +753,14 @@ export function lagWorker() {
     return c.json({ ok: true });
   });
 
+  // Innboksen for plattformen (innboks.ts): varselet, og innholdet og vedleggene fra Resend. Feil
+  // som ikke går over (nøkkelen, e-posten finnes ikke), lagres på e-posten; de andre prøves igjen.
+  app.post("/oppgaver/innboks-hent", async (c) => {
+    const o = z.object({ id: z.string().uuid(), varsle: z.array(z.string().max(320)).max(100).optional(), oppgave_id: z.string() }).parse(await c.req.json());
+    await hentInnboksEpost(o);
+    return c.json({ ok: true });
+  });
+
   // Rapportmodulen: rapporter på e-post til regnskapsføreren.
   app.post("/oppgaver/rapport-send", async (c) => {
     const o = z
@@ -768,10 +791,11 @@ export function lagWorker() {
   // EHF (litt om gangen), sender bursdagsvarslene (fra kl. 08, én gang per bursdag) og sjekker
   // forespørslene om tilgang til skattekort som venter på godkjenning i Altinn, og
   // a-meldingene som venter på tilbakemelding. Krav og frister fra Skatteetaten hentes når tilgangen
-  // er godkjent og hver morgen fra kl. 06 (skatteetatenKrav.ts), det samme for trekkpåleggene
-  // (trekkpaalegg.ts), og årsregnskapene som venter på signering i Altinn, sjekkes
-  // (aarsregnskapInnsending.ts). Mva-innsendinger der innloggingen i
-  // ID-porten ikke ble fullført, avbrytes (mvaInnsending.ts). Lønnsutkastene der noe er endret, regnes ut på nytt,
+  // er godkjent og hver mandag fra kl. 06 (skatteetatenKrav.ts), trekkpåleggene når tilgangen er
+  // godkjent, den 1., 10. og 20. i måneden og tre dager før lønnsdagen (trekkpaalegg.ts), og
+  // årsregnskapene som venter på signering i Altinn, sjekkes (aarsregnskapInnsending.ts).
+  // Mva-innsendinger der innloggingen i ID-porten ikke ble fullført, avbrytes (mvaInnsending.ts).
+  // Lønnsutkastene der noe er endret, regnes ut på nytt,
   // fakturaene og innbetalingene som ikke er bokført, bokføres (salgBokforing.ts), og bankpostene
   // avstemmes (bankAvstemming.ts). Fra kl. 08 den 1. går månedsavslutningen (maanedsavslutning.ts), og
   // når den er ferdig for alle, månedsrapportene til regnskapsførerne som har bedt om dem.

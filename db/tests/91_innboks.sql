@@ -1,0 +1,139 @@
+-- Innboksen for plattformen (0132_innboks.sql): webhooken i API-et lagrer e-posten Resend melder,
+-- workeren varsler én gang og lagrer innholdet og vedleggene, og plattformadministratoren (betrodd)
+-- leser, merker og sletter. Tabellene er stengt; alt går gjennom funksjonene.
+
+\set QUIET on
+\set ON_ERROR_STOP on
+
+create schema test;
+grant usage on schema test to public;
+create function test.er(_faktisk anycompatible, _forventet anycompatible, _hva text) returns void language plpgsql as $$
+begin
+  if _faktisk is distinct from _forventet then
+    raise exception 'FEIL %: fikk %, forventet %', _hva, _faktisk, _forventet;
+  end if;
+end $$;
+create function test.feiler(_sql text, _kode text) returns void language plpgsql as $$
+begin
+  begin
+    execute _sql;
+  exception when others then
+    if sqlstate = _kode then return; end if;
+    raise exception 'Forventet % men fikk % (%) fra: %', _kode, sqlstate, sqlerrm, _sql;
+  end;
+  raise exception 'Forventet feil % fra: %', _kode, _sql;
+end $$;
+grant execute on all functions in schema test to public;
+
+\c :api
+select id as u from faktura.registrer_bruker('uid-innboks-admin', 'Admin-Innboks@test.no', 'Innboks Admin', true) \gset
+select id as ubekreftet from faktura.registrer_bruker('uid-innboks-ubekreftet', 'ubekreftet-innboks@test.no', null, false) \gset
+
+-- Webhooken (API-et): e-posten lagres, og den samme e-posten igjen gir den samme raden.
+select faktura.motta_innboks_epost('re_innboks_1', now() - interval '1 hour', 'Kari Kunde <kari@example.com>',
+  array['post@adminkonsoll.no'], null, 'Spørsmål om faktura', '<abc@example.com>') as r \gset
+select (:'r'::jsonb)->>'id' as e1 \gset
+select test.er((:'r'::jsonb)->>'ny', 'true', 'ny e-post');
+select test.er((:'r'::jsonb)->>'hentet', 'false', 'ikke hentet ennå');
+select test.er(faktura.motta_innboks_epost('re_innboks_1', now(), 'x', null, null, 'annet', null)->>'id', :'e1', 'den samme raden');
+select test.er(faktura.motta_innboks_epost('re_innboks_1', now(), 'x', null, null, 'annet', null)->>'ny', 'false', 'ikke ny');
+select test.feiler($$select faktura.motta_innboks_epost(' ', now(), 'x', null, null, null, null)$$, 'FA400');
+select faktura.motta_innboks_epost('re_innboks_2', now() - interval '13 months', '', null, null, null, null)->>'id' as gammel \gset
+
+-- API-et kommer ikke til tabellene eller workerens funksjoner.
+select test.feiler($$select * from faktura.innboks$$, '42501');
+select test.feiler($$select * from faktura.innboks_vedlegg$$, '42501');
+select test.feiler(format('select faktura.ta_innboks_til_henting(%L)', :'e1'), '42501');
+select test.feiler(format('select faktura.lagre_innboks_innhold(%L, null, null, null, null, null)', :'e1'), '42501');
+select test.feiler($$select faktura.brukere_med_epost(array['admin-innboks@test.no'])$$, '42501');
+select test.feiler($$select faktura.slett_gammel_innboks()$$, '42501');
+
+-- Uten «betrodd» (plattformadministratoren, sjekket av API-et): ingen tilgang.
+select set_config('app.bruker_id', :'u', false);
+select test.feiler($$select faktura.admin_innboks()$$, 'FA403');
+select test.feiler($$select faktura.innboks_uleste()$$, 'FA403');
+select test.feiler(format('select faktura.admin_innboks_epost(%L)', :'e1'), 'FA403');
+select test.feiler(format('select faktura.marker_innboks(%L, true)', :'e1'), 'FA403');
+select test.feiler(format('select faktura.slett_innboks(%L)', :'e1'), 'FA403');
+select test.feiler(format('select faktura.bestill_innboks_henting(%L)', :'e1'), 'FA403');
+
+-- Workeren: varsler bare første gang, og lagrer innholdet og vedleggene.
+\c :worker
+select test.er(faktura.ta_innboks_til_henting(:'e1')->>'varsle', 'true', 'første gang: varsle');
+select test.er(faktura.ta_innboks_til_henting(:'e1')->>'varsle', 'false', 'så ikke igjen');
+select test.er(faktura.ta_innboks_til_henting(:'e1')->>'resend_id', 're_innboks_1', 'id-en i Resend');
+select test.er(faktura.ta_innboks_til_henting(gen_random_uuid()), null::jsonb, 'slettet: ingenting å hente');
+-- Bare bekreftede adresser, uansett store og små bokstaver.
+select test.er((select array_agg(x) from faktura.brukere_med_epost(array['ADMIN-innboks@test.no ', 'ubekreftet-innboks@test.no', 'ingen@test.no']) x),
+  array[:'u'::uuid], 'plattformadministratorene');
+select test.er((select count(*) from faktura.brukere_med_epost('{}')), 0::bigint, 'ingen adresser: ingen');
+-- En feil først (innholdet står), så innholdet.
+select faktura.lagre_innboks_innhold(:'e1', 'ignoreres', null, null, null, 'Resend-nøkkelen kan bare sende');
+\c :api
+select set_config('app.bruker_id', :'u', false);
+select set_config('app.betrodd', 'on', false);
+select test.er(faktura.admin_innboks_epost(:'e1')->>'hentefeil', 'Resend-nøkkelen kan bare sende', 'feilen');
+select test.er(faktura.admin_innboks_epost(:'e1')->>'tekst', null, 'ingen tekst ved feil');
+select test.er(faktura.motta_innboks_epost('re_innboks_1', now(), 'x', null, null, null, null)->>'hentet', 'true', 'gitt opp: ikke i køen igjen');
+\c :worker
+select faktura.lagre_innboks_innhold(:'e1', E'Hei!\n\nKan dere   sende fakturaen på nytt?', '<p>Hei!</p>',
+  array['kopi@example.com'], array['svar@example.com'], null);
+select faktura.lagre_innboks_vedlegg(:'e1', 'att_1', 'faktura.pdf', 'application/pdf', 4, false, '\x25504446');
+select faktura.lagre_innboks_vedlegg(:'e1', 'att_2', 'logo.png', 'image/png', 3, true, null);
+select faktura.lagre_innboks_vedlegg(:'e1', 'att_3', 'stor.zip', '', 20000000, false, null);
+-- Den samme igjen uten data: dataene som er lagret, står.
+select faktura.lagre_innboks_vedlegg(:'e1', 'att_1', 'faktura.pdf', 'application/pdf', 4, false, null);
+select test.feiler(format($$select faktura.lagre_innboks_vedlegg(%L, 'att_4', 'x', 'x', 1, false, decode(repeat('00', 10485761), 'hex'))$$, :'e1'), '23514');
+
+-- Plattformadministratoren.
+\c :api
+select set_config('app.bruker_id', :'u', false);
+select set_config('app.betrodd', 'on', false);
+select test.er((faktura.admin_innboks()->>'totalt')::int, 2, 'to e-poster');
+select test.er(faktura.innboks_uleste(), 2, 'to uleste');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'id', :'e1', 'den nyeste først');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'utdrag', 'Hei! Kan dere sende fakturaen på nytt?', 'utdraget');
+select test.er((faktura.admin_innboks()->'eposter'->0->>'vedlegg')::int, 2, 'vedleggene (ikke bildet i e-posten)');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'fra', '(ukjent avsender)', 'uten avsender');
+select faktura.admin_innboks_epost(:'e1') as e \gset
+select test.er((:'e'::jsonb)->>'html', '<p>Hei!</p>', 'html-en');
+select test.er((:'e'::jsonb)->>'hentefeil', null, 'feilen er borte');
+select test.er((:'e'::jsonb)->'kopi', '["kopi@example.com"]'::jsonb, 'kopi');
+select test.er((:'e'::jsonb)->'svar_til', '["svar@example.com"]'::jsonb, 'svar til');
+select test.er(jsonb_array_length((:'e'::jsonb)->'vedlegg'), 3, 'tre vedlegg');
+select test.er((:'e'::jsonb)->'vedlegg'->0->>'filnavn', 'faktura.pdf', 'vedleggene først, så bildene');
+select test.er((:'e'::jsonb)->'vedlegg'->1->>'type', 'application/octet-stream', 'ukjent type');
+select test.er((:'e'::jsonb)->'vedlegg'->1->>'lagret', 'false', 'for stort til å lagres');
+select (:'e'::jsonb)->'vedlegg'->0->>'id' as v1 \gset
+select (:'e'::jsonb)->'vedlegg'->1->>'id' as v3 \gset
+select test.er((select data from faktura.admin_innboks_vedlegg(:'e1', :'v1')), '\x25504446'::bytea, 'vedlegget');
+select test.feiler(format('select * from faktura.admin_innboks_vedlegg(%L, %L)', :'e1', :'v3'), 'FA404');
+select test.feiler(format('select * from faktura.admin_innboks_vedlegg(%L, %L)', :'gammel', :'v1'), 'FA404');
+
+-- Lest, ulest og lest igjen: den første som leste, står.
+select faktura.marker_innboks(:'e1', true);
+select test.er(faktura.innboks_uleste(), 1, 'én ulest');
+select test.er(faktura.admin_innboks_epost(:'e1')->>'lest_av', 'Innboks Admin', 'lest av');
+select faktura.marker_innboks(:'e1', false);
+select test.er(faktura.admin_innboks_epost(:'e1')->>'lest', null, 'ulest igjen');
+select test.er(faktura.admin_innboks_epost(:'e1')->>'lest_av', null, 'ingen har lest');
+select faktura.marker_innboks(:'e1', true);
+select test.feiler(format('select faktura.marker_innboks(%L, true)', gen_random_uuid()), 'FA404');
+select faktura.bestill_innboks_henting(:'e1');
+
+-- Den daglige jobben sletter det som er eldre enn 12 måneder, med vedleggene.
+\c :worker
+select test.er(faktura.slett_gammel_innboks(), 1, 'den gamle');
+select test.er(faktura.slett_gammel_innboks(), 0, 'ikke flere');
+\c :api
+select set_config('app.bruker_id', :'u', false);
+select set_config('app.betrodd', 'on', false);
+select test.er((faktura.admin_innboks()->>'totalt')::int, 1, 'én igjen');
+select faktura.slett_innboks(:'e1');
+select test.er((faktura.admin_innboks()->>'totalt')::int, 0, 'slettet');
+select test.feiler(format('select faktura.slett_innboks(%L)', :'e1'), 'FA404');
+
+\c :migrator
+select test.er((select count(*) from faktura.innboks_vedlegg where epost_id = :'e1'), 0::bigint, 'vedleggene er borte med e-posten');
+drop schema test cascade;
+\echo '  ok'

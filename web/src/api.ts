@@ -24,7 +24,15 @@ export async function api<T = any>(metode: string, sti: string, kropp?: unknown)
     const data = type.includes("json") ? await r.json().catch(() => ({})) : {};
     throw new ApiFeil(r.status, data.error ?? `Feil ${r.status}`);
   }
-  if (type.includes("application/pdf") || type.includes("application/xml") || type.startsWith("image/") || type.startsWith("text/csv")) return (await r.blob()) as T;
+  // Filer (vedleggene i innboksen kommer alltid som application/octet-stream).
+  if (
+    type.includes("application/pdf") ||
+    type.includes("application/xml") ||
+    type.includes("application/octet-stream") ||
+    type.startsWith("image/") ||
+    type.startsWith("text/csv")
+  )
+    return (await r.blob()) as T;
   return r.json();
 }
 

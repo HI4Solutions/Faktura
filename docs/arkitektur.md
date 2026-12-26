@@ -29,7 +29,7 @@
 | Planlagte jobber | Cloud Scheduler med OIDC-token mot workeren |
 | Hemmeligheter | Secret Manager. Cloud KMS krypterer OAuth- og integrasjonstokens |
 | Bygg og utrulling | GitHub Actions med Workload Identity Federation, Artifact Registry, Terraform. To installasjoner, hver i sitt prosjekt: testflaten (`hi4-faktura-test`, app.test.adminkonsoll.no med nettstedet på test.adminkonsoll.no, Skatteetatens, Altinns og NAVs testmiljøer) og produksjon (`hi4-faktura-prod`, adminkonsoll.no). Utrullingen går til testflaten først og så til produksjon, med godkjenning når miljøet «produksjon» i GitHub krever det ([miljoer.md](miljoer.md)) |
-| Overvåking | Cloud Logging, oppetidssjekk og varsler i Cloud Monitoring: API-et svarer ikke, hendelser i dead-letter-køen, og feil i loggen (ERROR eller høyere fra API-et eller workeren, høyst ett varsel i timen). Varslene går til `ALERT_EMAIL`, ellers til plattformadministratorene (`ADMIN_EPOSTER`) |
+| Overvåking | Cloud Logging, oppetidssjekk og varsler i Cloud Monitoring: API-et svarer ikke, hendelser i dead-letter-køen, og feil i loggen (ERROR eller høyere fra API-et eller workeren, høyst ett varsel i timen for samme slags feil og 20 i døgnet). Varslene går til `ALERT_EMAIL`, ellers til plattformadministratorene (`ADMIN_EPOSTER`); en adresse på `adminkonsoll.no` tas imot av Resend og kommer i Plattform → Innboks |
 | E-post | Resend (EU) bak et eget grensesnitt. Google har ingen transaksjonell e-posttjeneste |
 | AI | Gemini på Vertex AI i EU (europe-west3, Frankfurt): fakturautkast fra tekst og tale, forslag på innbetalinger. Tjenestekontoene har `roles/aiplatform.user`, uten nøkler |
 
@@ -1114,7 +1114,7 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   systembrukeren i Altinn (tilgangspakken «Krav, betalinger og utlegg», rettighetspakken
   `regnskapssystem`) og hvert sitt Maskinporten-token (`skatteetaten:kravogbetalinger` og
   `skatteetaten:frister`). Hjerteslaget legger organisasjonene med tilgangspakken og Regnskap i kø
-  når de ikke er hentet ennå og hver morgen fra kl. 06 (`skatteetaten_krav.forsokt`); «Hent nå» høyst
+  når de ikke er hentet ennå og hver mandag fra kl. 06 (`skatteetaten_krav.forsokt`); «Hent nå» høyst
   én gang i minuttet. Svarene tolkes og lagres for seg (krav og frister, med feilen fra siste
   forsøk); ingen krav eller frister (KB-007, KB-009, FRI-007) er et tomt svar. Fanen
   «Skatteetaten» under Regnskap, «Til oppfølging» på Oversikt, og rapportene
@@ -1128,10 +1128,12 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   alle påleggene) med systembrukeren i Altinn og scopet `skatteetaten:trekkpaalegg`. Altinn får
   ressursen «Informasjon om trekkpålegg» som enkeltrettighet (`rights` og `requiredRights`;
   `tilAltinn` i `server/src/altinn.ts`), ved siden av tilgangspakkene. Hjerteslaget legger
-  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå og hver morgen fra kl. 06
-  (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon; skyldneren kobles til
-  den ansatte med fødselsnummeret (bare fødselsdatoen lagres), og `faktura.koble_trekkpaalegg`
-  lager det faste trekket (`lonnstrekk.paalegg_id`, uten beløp og prosent). Lønnskjøringen trekker
+  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå, den 1., 10. og 20. i
+  måneden fra kl. 06, og fra kl. 06 tre dager før lønnsdagen for en lønnskjøring som ikke er
+  godkjent (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon;
+  skyldneren kobles til den ansatte med fødselsnummeret (bare fødselsdatoen lagres), og
+  `faktura.koble_trekkpaalegg` lager det faste trekket (`lonnstrekk.paalegg_id`, uten beløp og
+  prosent). Lønnskjøringen trekker
   perioden som gjelder på utbetalingsdatoen (`gjeldendePeriode` og `paaleggstrekk` i
   `server/src/lonnstrekk.ts`): prosenten ved hver utbetaling, beløpet én gang i måneden. Fanen
   «Trekkpålegg» under Lønn, varseltypen `trekkpaalegg` og rapporten `lonn.trekkpaalegg`. Av til
@@ -1468,7 +1470,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   organisasjonen har kjørt lønn de siste tre månedene, har ansatte i arbeid og ikke har slått det av
   (`lonn_oppsett.auto_kjoring`), med varsel til eier og administrator; regner ut utkastene som ikke
   er regnet ut det siste døgnet; minner på kjøringen som ikke er godkjent tre dager før lønnsdagen
-  (én gang, `paaminnet`); og rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
+  (én gang, `paaminnet`; trekkpåleggene og endringene i skattekortene hentes samme morgen); og
+  rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
   Kjøringen viser når den sist ble regnet ut, og timene i måneden som er levert og ikke godkjent
   (eller ført og ikke levert). En kjøring regnes alltid ut på nytt når den godkjennes
 - `skattekort_tilgang`, `altinn_system` og skattekortet på `ansatte` (`0068_skattekort_fra_skatteetaten.sql`,
@@ -1487,9 +1490,12 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   tilleggsopplysningene og hvor det kom fra (`skattekort_kilde`: manuell eller skatteetaten);
   lønnskjøringen bruker trekket for lønn fra hovedarbeidsgiver, eller fra biarbeidsgiver når
   den ansatte er merket slik (`biarbeidsgiver`, regnes om når valget endres). Uten skattekort
-  trekkes 50 %, uten trekkplikt er det frikort uten beløpsgrense. Hver morgen hentes
-  endringene, og de som mangler skattekortet for året (eller ikke er hentet på en uke); et
-  skattekort for et tidligere år erstatter aldri et nyere
+  trekkes 50 %, uten trekkplikt er det frikort uten beløpsgrense. Den 1., 10. og 20. i måneden
+  hentes endringene, og de som mangler skattekortet for året (eller ikke er hentet på en uke); et
+  skattekort for et tidligere år erstatter aldri et nyere. Endringene hentes også tre dager før
+  lønnsdagen for en lønnskjøring som ikke er godkjent (`skattekort_henting.planlagt`,
+  `0133_skattekort_for_lonnsdagen.sql`: én gang, og blir morgenen hoppet over, en av de neste
+  fram til lønnsdagen)
 - Rapportmodulen (`0070_rapportmodul.sql`, `server/src/rapportmodul.ts`, siden «Rapporter»):
   én side for rapportene fra alle modulene, med en fane per modul (Faktura, Personal, Lønn og
   de som kommer) og Utsending. Hver modul melder inn rapportene sine (`Rapportdef` i
@@ -1524,6 +1530,13 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   `rapport_utsendinger` (bare workeren skriver), og måneden månedsrapportene er lagt i kø for,
   står i `rapport_maanedsutsendinger`, så hver måned sendes én gang
 - `utboks`: hendelser skrevet i samme transaksjon, publisert til Pub/Sub
+- `innboks` og `innboks_vedlegg`: e-posten til domenet (`post@adminkonsoll.no`), som Resend tar imot
+  og sender som hendelsen `email.received` til webhooken. API-et lagrer avsenderen, mottakerne og
+  emnet, og workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push og henter
+  innholdet og vedleggene (inntil 10 MB hvert) fra Resend. Plattformadministratorene leser den under
+  Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. Slettes etter
+  12 måneder. Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en
+  betrodd forespørsel (`0132_innboks.sql`, `server/src/innboks.ts`, [domene.md](domene.md))
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

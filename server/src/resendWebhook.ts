@@ -1,10 +1,12 @@
-// Hendelser fra Resend (levert, retur, klage). Resend signerer med Svix:
+// Hendelser fra Resend: levert, retur og klage på e-posten appen sender, og e-post som har kommet
+// til domenet (email.received, innboksen for plattformen i innboks.ts). Resend signerer med Svix:
 // signatur = base64(HMAC-SHA256(hemmelighet, "<svix-id>.<svix-timestamp>.<body>")).
 import { Hono } from "hono";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "./config.js";
 import { en, somSystem } from "./db.js";
 import { ApiFeil } from "./feil.js";
+import { mottaInnboksEpost } from "./innboks.js";
 
 export function sjekkSvix(hemmelighet: string, id: string, tidsstempel: string, kropp: string, signaturer: string, naa = Date.now()): boolean {
   const ts = Number(tidsstempel);
@@ -36,6 +38,10 @@ export function resendWebhook() {
     const ok = sjekkSvix(hemmelighet, c.req.header("svix-id") ?? "", c.req.header("svix-timestamp") ?? "", kropp, c.req.header("svix-signature") ?? "");
     if (!ok) throw new ApiFeil(401, "Ugyldig signatur");
     const h = JSON.parse(kropp) as { type?: string; data?: { email_id?: string; bounce?: { message?: string } } };
+    if (h.type === "email.received") {
+      await mottaInnboksEpost(h.data);
+      return c.json({ ok: true });
+    }
     const status = statuser[h.type ?? ""];
     if (status && h.data?.email_id) {
       await somSystem((db) =>

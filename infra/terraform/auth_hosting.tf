@@ -226,7 +226,8 @@ resource "google_monitoring_alert_policy" "dlq" {
 # Feil i loggen: API-et eller workeren logger noe med alvorlighetsgrad ERROR eller høyere (også
 # forespørsler som svarer 5xx, og Cloud Run selv, f.eks. når minnet er brukt opp). Køfeilen i
 # oktober 2026 (oppgaver som ikke ble lagt i kø) ville gitt varsel samme dag. Høyst ett varsel i
-# timen; meldingen og tjenesten står i varselet.
+# timen for samme slags feil, og høyst 20 i døgnet (grensen hos Google); tjenesten og begynnelsen
+# av meldingen står i varselet.
 resource "google_monitoring_alert_policy" "feil_i_loggen" {
   count        = local.driftsvarsler ? 1 : 0
   display_name = "Feil i loggen fra API-et eller workeren"
@@ -240,9 +241,14 @@ resource "google_monitoring_alert_policy" "feil_i_loggen" {
         "resource.labels.service_name=(\"${google_cloud_run_v2_service.api.name}\" OR \"${google_cloud_run_v2_service.worker.name}\")",
         "severity>=ERROR",
       ])
+      # Hver kombinasjon av etikettene er en egen tidslinje hos Google, med sin egen grense for
+      # varsler. Med hele meldingen, som ofte har en korrelasjons-ID eller et tall, ble hver feil et
+      # nytt varsel og en ny e-post (20 i døgnet da Skatteetatens testmiljø svarte KB-002 i desember
+      # 2026). Derfor bare begynnelsen, til første «:» eller «(»: «Kunne ikke hente kravene fra
+      # Skatteetaten». Hele meldingen står i loggen.
       label_extractors = {
         tjeneste = "EXTRACT(resource.labels.service_name)"
-        melding  = "EXTRACT(jsonPayload.message)"
+        melding  = "REGEXP_EXTRACT(jsonPayload.message, \"^([^:(]{1,120})\")"
       }
     }
   }
@@ -256,7 +262,7 @@ resource "google_monitoring_alert_policy" "feil_i_loggen" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "API-et eller workeren i Admin Konsoll logget en feil. Se loggen: Cloud Logging, `resource.type=\"cloud_run_revision\" severity>=ERROR`. Meldingen og tjenesten står i etikettene på hendelsen."
+    content   = "API-et eller workeren i Admin Konsoll logget en feil. Se loggen: Cloud Logging, `resource.type=\"cloud_run_revision\" severity>=ERROR`. Tjenesten og begynnelsen av meldingen står i etikettene på hendelsen; hele meldingen står i loggen. Samme slags feil gir høyst ett varsel i timen."
   }
 
   notification_channels = local.varselkanaler

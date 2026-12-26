@@ -34,12 +34,19 @@ export const VARSELTYPER = {
   trekkpaalegg: "Trekkpålegg fra Skatteetaten: nye, endrede og avsluttede",
 } as const;
 export type Varseltype = keyof typeof VARSELTYPER;
+// Varsler bare plattformadministratorene (ADMIN_EPOSTER) får, og kan slå av.
+export const ADMINVARSLER = {
+  innboks: "E-post til plattformens innboks (Plattform → Innboks)",
+} as const;
+export type Adminvarsel = keyof typeof ADMINVARSLER;
+const plattformadmin = (b: { epost: string; epostBekreftet: boolean }) => b.epostBekreftet && config.adminEposter.includes(b.epost.toLowerCase());
 
 export interface Varsel {
-  hendelse: Varseltype | "test";
+  hendelse: Varseltype | Adminvarsel | "test";
   org_id?: string; // alle direkte medlemmer av organisasjonen (unntatt ansatte) som vil ha denne typen varsel
   bruker_id?: string; // eller én bestemt bruker
   bruker_ider?: string[]; // eller bare disse brukerne (med org_id: de som fortsatt er med i organisasjonen)
+  eposter?: string[]; // eller brukerne med disse e-postadressene, bekreftet (plattformadministratorene)
   unntatt?: string; // brukeren som selv utløste hendelsen, trenger ikke varsel
   tittel: string;
   tekst: string;
@@ -123,8 +130,9 @@ export async function sendVarsel(v: Varsel): Promise<{ sendt: number; fjernet: n
                                                        and (m.rolle <> 'tilpasset' or faktura.tilpasset_har(m.org_id, m.bruker_id, 'faktura')
                                                             or faktura.tilpasset_har(m.org_id, m.bruker_id, 'regnskap'))))))
           and a.bruker_id is distinct from $3::uuid
-          and ($4 = 'test' or coalesce((pv.valg ->> $4)::boolean, true))`,
-      [v.bruker_ider ?? (v.bruker_id ? [v.bruker_id] : null), v.org_id ?? null, v.unntatt ?? null, v.hendelse],
+          and ($4 = 'test' or coalesce((pv.valg ->> $4)::boolean, true))
+          ${v.eposter ? "and a.bruker_id in (select faktura.brukere_med_epost($5::text[]))" : ""}`,
+      [v.bruker_ider ?? (v.bruker_id ? [v.bruker_id] : null), v.org_id ?? null, v.unntatt ?? null, v.hendelse, ...(v.eposter ? [v.eposter] : [])],
     );
     if (!mottakere.length) return null;
     // Nøkkelen dekrypteres først når det faktisk er noen å sende til.
@@ -195,10 +203,11 @@ export function pushRuter() {
     c.json(
       await somBruker(c.get("bruker").id, async (db) => {
         const valg = await en(db, "select valg from faktura.push_valg where bruker_id = faktura.bruker_id()");
+        const typer = plattformadmin(c.get("bruker")) ? { ...VARSELTYPER, ...ADMINVARSLER } : VARSELTYPER;
         return {
           nokkel: await offentligNokkel(db),
-          typer: VARSELTYPER,
-          valg: Object.fromEntries(Object.keys(VARSELTYPER).map((k) => [k, valg?.valg?.[k] !== false])),
+          typer,
+          valg: Object.fromEntries(Object.keys(typer).map((k) => [k, valg?.valg?.[k] !== false])),
           abonnementer: await alle(
             db,
             "select id, endpoint, enhet, opprettet, sist_sendt from faktura.push_abonnementer where bruker_id = faktura.bruker_id() order by opprettet desc",
@@ -234,7 +243,8 @@ export function pushRuter() {
   });
 
   r.put("/valg", async (c) => {
-    const skjema = z.object(Object.fromEntries(Object.keys(VARSELTYPER).map((k) => [k, z.boolean().optional()])) as Record<Varseltype, z.ZodOptional<z.ZodBoolean>>);
+    const typer = plattformadmin(c.get("bruker")) ? { ...VARSELTYPER, ...ADMINVARSLER } : VARSELTYPER;
+    const skjema = z.object(Object.fromEntries(Object.keys(typer).map((k) => [k, z.boolean().optional()])) as Record<Varseltype, z.ZodOptional<z.ZodBoolean>>);
     const b = skjema.strict().parse(await c.req.json());
     await somBruker(c.get("bruker").id, (db) =>
       db.query(
