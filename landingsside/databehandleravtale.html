@@ -63,7 +63,7 @@
       <div class="dt-felter">
         <div><span class="lbl"><span class="nr">0.1</span>Sist oppdatert</span><span class="v"><time datetime="2026-10-16">16. oktober 2026</time></span></div>
         <div><span class="lbl"><span class="nr">0.2</span>Versjon</span><span class="v">1.0</span></div>
-        <div><span class="lbl"><span class="nr">0.3</span>Utgitt av</span><span class="v">Medinnova AS</span></div>
+        <div><span class="lbl"><span class="nr">0.3</span>Utgitt av</span><span class="v">MedInnova AS</span></div>
       </div>
     </div>
     <nav class="dt-indeks" aria-label="Innhold i dokumentet">
@@ -93,8 +93,8 @@
 
         <p>Avtalen gjelder mellom</p>
         <ul>
-          <li><strong>behandlingsansvarlig:</strong> kunden, det vil si foretaket eller regnskapsbyrået som har opprettet en organisasjon i Admin Konsoll, og</li>
-          <li><strong>databehandler:</strong> Medinnova AS, org.nr. 936 564 046, Olasrudveien 23, 1284 Oslo.</li>
+          <li><strong>behandlingsansvarlig:</strong> kunden, det vil si foretaket, regnskapsbyrået eller personen som har opprettet en organisasjon i Admin Konsoll, og</li>
+          <li><strong>databehandler:</strong> MedInnova AS, org.nr. 936 564 046, Olasrudveien 23, 1284 Oslo.</li>
         </ul>
         <p>Avtalen oppfyller kravene i personvernforordningen (GDPR) artikkel 28. Den er en del av <a href="vilkar.html">bruksvilkårene</a> og inngås når kunden godtar dem. Den gjelder så lenge databehandleren behandler personopplysninger for kunden.</p>
 
@@ -185,8 +185,9 @@
     <div class="tekst">
 
         <ul>
-          <li>Kunden kan hente ut dataene sine når som helst, blant annet som rapporter i CSV og PDF og regnskapet som SAF-T.</li>
-          <li>Når avtalen avsluttes, slettes personopplysningene. Uten utstedte fakturaer skjer det med en gang organisasjonen slettes. Regnskapsmateriale som kunden har plikt til å oppbevare (bokføringsloven § 13), oppbevares låst på kundens vegne til oppbevaringstiden er over, og slettes deretter.</li>
+          <li>Kunden kan hente ut dataene sine når som helst, blant annet som rapporter i CSV og PDF og fakturaene som PDF.</li>
+          <li>Når avtalen avsluttes, slettes personopplysningene. Har organisasjonen ingen utstedte fakturaer, godkjente lønnskjøringer eller bilag, skjer det med en gang organisasjonen slettes.</li>
+          <li>Ellers stenges organisasjonen: ingen brukere har tilgang lenger, og utkast slettes. Regnskapsmaterialet som kunden har plikt til å oppbevare (bokføringsloven § 13), oppbevares låst på kundens vegne til 31. desember fem år etter året for den siste fakturaen, lønnsutbetalingen eller det siste bilaget. Deretter slettes alt, også filene.</li>
           <li>Sikkerhetskopier overskrives innen 30 dager.</li>
           <li>Pliktene om taushet og sikkerhet gjelder så lenge databehandleren har opplysninger fra kunden.</li>
         </ul>
@@ -206,33 +207,34 @@
     <div class="tekst">
 
         <h3>Formål</h3>
-        <p>Levere programvaren Admin Konsoll, som kunden bruker til egen fakturering, personal og bemanning, lønn og rapportering til myndighetene, regnskap og rapporter, med de integrasjonene kunden slår på. Databehandleren fører ikke regnskap eller lønn for kunden.</p>
+        <p>Levere programvaren Admin Konsoll, som kunden bruker til egen fakturering, personal og bemanning, lønn og rapportering til myndighetene, med rapportene og de integrasjonene kunden slår på. Databehandleren fører ikke regnskap eller lønn for kunden.</p>
         <h3>Kategorier registrerte</h3>
         <ul>
           <li>Kundens ansatte og tidligere ansatte, frilansere, oppdragstakere og styremedlemmer</li>
-          <li>Andre personer kunden registrerer, for eksempel innleide eller eiere som ikke er ansatt</li>
-          <li>Kontaktpersoner hos kundens kunder og leverandører, og enkeltpersonforetak som er kunder</li>
+          <li>Pårørende som de ansatte oppgir (navn og telefonnummer)</li>
+          <li>Andre personer kunden registrerer, for eksempel innleide, vikarer eller eiere som ikke er ansatt</li>
+          <li>Kundens kunder som er privatpersoner eller enkeltpersonforetak, og kontaktpersoner hos kundens kunder og leverandører</li>
           <li>Kundens brukere av tjenesten</li>
         </ul>
         <h3>Kategorier personopplysninger</h3>
         <ul>
-          <li>Navn, kontaktopplysninger, fødselsnummer, bankkontonummer og adresse</li>
-          <li>Arbeidsforhold: stilling, stillingsprosent, lønn og lønnshistorikk, tillegg, arbeidstid, vakter, timer, ferie, timebank og fravær</li>
-          <li>Skattekort og forskuddstrekk, trekk i lønn (utleggstrekk, bidragstrekk), naturalytelser, reiser og pensjon</li>
+          <li>Navn, kontaktopplysninger, adresse, fødselsdato, fødselsnummer eller D-nummer og bankkontonummer</li>
+          <li>Arbeidsforhold: stilling, stillingsprosent, lønn og lønnshistorikk, tillegg, arbeidstid, vakter og turnus, timer, ferie, timebank, fravær, sjekklister og beskjeder</li>
+          <li>Skattekort og forskuddstrekk, kildeskatt, trekk i lønn (utleggstrekk, bidragstrekk), naturalytelser, reiser og utlegg, og pensjon</li>
           <li>Fakturaer, betalinger, bilag, kvitteringer og bankposter</li>
           <li>Revisjonslogg over hvem som har gjort hva</li>
         </ul>
         <h3>Særlige kategorier (GDPR artikkel 9)</h3>
         <p>Når kunden bruker funksjonene for det, behandles</p>
         <ul>
-          <li>helseopplysninger: sykefravær, egenmeldinger, sykmeldinger med grad, og registrerte yrkesskader</li>
+          <li>helseopplysninger: sykefravær (også når barnet er sykt), egenmeldinger, sykmeldinger med grad og periode, og registrerte yrkesskader</li>
           <li>opplysning om fagforeningsmedlemskap, gjennom trekk av fagforeningskontingent</li>
         </ul>
-        <p>Diagnoser registreres ikke. Kunden er ansvarlig for at det finnes grunnlag for behandlingen, typisk arbeidsrettslige plikter etter artikkel 9 nr. 2 b.</p>
+        <p>Tjenesten har ingen felt for diagnoser, og sykmeldingene fra NAV kommer uten diagnose. Kunden er ansvarlig for at det finnes grunnlag for behandlingen, typisk arbeidsrettslige plikter etter artikkel 9 nr. 2 b.</p>
         <h3>Behandlingsaktiviteter</h3>
-        <p>Lagring, utregning, sammenstilling, visning for brukerne kunden har gitt tilgang, utsending etter kundens instruks (e-post, EHF, betalingsfil, a-melding og inntektsmelding), sikkerhetskopi og sletting.</p>
+        <p>Lagring, utregning, sammenstilling, visning for brukerne kunden har gitt tilgang, forslag med kunstig intelligens når kunden har slått det på, utsending etter kundens instruks (e-post, EHF, betalingsfil, a-melding og inntektsmelding, og kopi til kundens Google Disk), sikkerhetskopi og sletting.</p>
         <h3>Varighet og sted</h3>
-        <p>Så lenge avtalen varer, og deretter som i punkt 10. Opplysningene lagres i Googles datasentre i EU.</p>
+        <p>Så lenge avtalen varer, og deretter som i punkt 10. Databasen og filene ligger i Googles datasenter i Finland, køene for utsending i Belgia, og kunstig intelligens behandles i Frankfurt. Se <a href="#vedlegg-3">vedlegg 3</a>.</p>
 
     </div>
   </section>
@@ -244,34 +246,39 @@
         <ul>
           <li>Hver organisasjons data er skilt fra andres med tilgangsregler i selve databasen (radnivåsikkerhet), i tillegg til kontrollen i applikasjonen.</li>
           <li>Roller styrer hva hver bruker ser. En bruker uten moduler ser bare sitt eget.</li>
-          <li>Innlogging med passord og tofaktor (TOTP), eller passkey. Sletting av en organisasjon krever tofaktor.</li>
-          <li>Nye kontoer godkjennes før de får tilgang.</li>
+          <li>Hvorfor en ansatt er borte (for eksempel syk), ser bare de som har tilgang til personalet, som eier og administrator, og den ansatte selv. Andre ser bare at den ansatte har fravær.</li>
+          <li>Innlogging med passord og tofaktor (TOTP), eller passkey. Handlinger med større risiko krever tofaktor eller passkey, for eksempel å utstede og kreditere fakturaer, endre kontonummeret, koble til banken, sende a-meldingen og slette organisasjonen.</li>
+          <li>Nye kontoer godkjennes før de får tilgang, med mindre brukeren er invitert av en organisasjon.</li>
+          <li>Plattformadministrasjonen krever tofaktor eller passkey, og den viser ikke beløpene organisasjonene fakturerer for.</li>
           <li>Driftstilgang er begrenset til få personer, gitt etter behov, og logget.</li>
         </ul>
         <h3>Kryptering</h3>
         <ul>
-          <li>All trafikk går over HTTPS (TLS). Data er kryptert når de lagres.</li>
-          <li>Tokens og nøkler til integrasjoner (bank, Google, Recommand) krypteres i tillegg med Cloud KMS.</li>
+          <li>All trafikk går over HTTPS (TLS), og forbindelsen til databasen er kryptert. Data er kryptert når de lagres.</li>
+          <li>Tokens og nøkler til integrasjoner (bank, Google, Recommand og Altinn) krypteres i tillegg med Cloud KMS. Nøkkelen roteres hver 90. dag.</li>
+          <li>Fødselsnummer og D-nummer krypteres på samme måte. API-et kan bare kryptere dem; bare bakgrunnstjenesten kan lese dem, for eksempel til a-meldingen.</li>
           <li>Push-varsler er kryptert ende til ende til enheten.</li>
-          <li>Filer deles bare gjennom tidsbegrensede, signerte lenker.</li>
+          <li>Filene er ikke offentlig tilgjengelige. De hentes gjennom API-et med innlogging, eller gjennom signerte lenker som varer i noen minutter.</li>
         </ul>
         <h3>Infrastruktur</h3>
         <ul>
           <li>Databasen har bare privat nettverksadresse og bruker IAM-innlogging.</li>
+          <li>API-et, bakgrunnstjenesten og databasemigreringene har hver sin tjenestekonto, med bare de tilgangene de trenger.</li>
           <li>Utrulling skjer fra versjonskontroll med kortlivede tilganger (Workload Identity Federation), uten lagrede nøkler. Hemmeligheter ligger i Secret Manager.</li>
-          <li>Infrastrukturen er beskrevet som kode, og endringer gjennomgås før de rulles ut.</li>
+          <li>Infrastrukturen er beskrevet som kode. Hver utrulling kjører de automatiske testene først, og produksjon rulles ut etter testmiljøet.</li>
         </ul>
         <h3>Tilgjengelighet og gjenoppretting</h3>
         <ul>
           <li>Daglig sikkerhetskopi som oppbevares i 30 dager, og gjenoppretting til et tidspunkt de siste sju dagene.</li>
-          <li>Utstedte fakturaer lagres med versjonering og oppbevaringsregel, slik at de ikke kan endres eller slettes før fristen.</li>
-          <li>Bokførte bilag endres aldri. Feil rettes med reversering, og perioder kan låses.</li>
+          <li>Utstedte fakturaer lagres som PDF med versjonering og oppbevaringsregel, slik at de ikke kan endres eller slettes før fristen.</li>
+          <li>Utstedte fakturaer kan ikke endres; feil rettes med kreditnota. Bokførte bilag, som lønnsbilaget, endres ikke; feil rettes med reversering.</li>
         </ul>
         <h3>Overvåking</h3>
         <ul>
           <li>Logging, oppetidssjekk og varsler ved feil.</li>
           <li>Revisjonslogg over endringer i organisasjonens data.</li>
           <li>Bakgrunnsjobber mot banken sender aldri opplysninger om brukeren som om den var til stede.</li>
+          <li>Nye organisasjoner har grenser for antall fakturaer og beløp til de er verifisert, og alle eiere får e-post når kontonummeret endres.</li>
         </ul>
 
     </div>
@@ -284,9 +291,9 @@
           <table>
             <thead><tr><th scope="col">Leverandør</th><th scope="col">Hva de gjør</th><th scope="col">Hvor</th><th scope="col">Grunnlag utenfor EØS</th></tr></thead>
             <tbody>
-              <tr><td>Google Cloud EMEA Ltd. (Irland), del av Google LLC</td><td>Drift av tjenesten: servere (Cloud Run), database (Cloud SQL), filer (Cloud Storage), køer, logging, nøkkeltjeneste, innlogging (Identity Platform) og levering av nettsidene (Firebase Hosting)</td><td>Datasentre i EU. Innloggingen og leveringen av nettsidene er globale tjenester.</td><td>EU-kommisjonens standardkontraktsbestemmelser og EU–US Data Privacy Framework</td></tr>
+              <tr><td>Google Cloud EMEA Ltd. (Irland), del av Google LLC</td><td>Drift av tjenesten: servere (Cloud Run), database (Cloud SQL), filer (Cloud Storage), køer og planlagte jobber (Cloud Tasks, Cloud Scheduler og Pub/Sub), logging, nøkkeltjeneste og hemmeligheter (Cloud KMS og Secret Manager), innlogging (Identity Platform) og levering av nettsidene (Firebase Hosting)</td><td>Finland: servere, database, filer og nøkler. Belgia: køene for utsending og de planlagte jobbene. Innloggingen, leveringen av nettsidene og loggingen er globale tjenester.</td><td>EU-kommisjonens standardkontraktsbestemmelser og EU–US Data Privacy Framework</td></tr>
               <tr><td>Google Cloud EMEA Ltd. (Irland), del av Google LLC</td><td>Kunstig intelligens (Gemini på Vertex AI) når organisasjonen har slått på funksjonene</td><td>Frankfurt, Tyskland</td><td>Innenfor EU/EØS</td></tr>
-              <tr><td>Resend, Inc. (USA)</td><td>Utsending av e-post fra tjenesten (fakturaer, varsler, bekreftelser) og leveringsstatus</td><td>EU-region</td><td>EU-kommisjonens standardkontraktsbestemmelser</td></tr>
+              <tr><td>Resend, Inc. (USA)</td><td>Utsending av e-post fra tjenesten (fakturaer, påminnelser, varsler og bekreftelser) og leveringsstatus</td><td>EU-region</td><td>EU-kommisjonens standardkontraktsbestemmelser</td></tr>
             </tbody>
           </table>
         </div>
@@ -297,7 +304,7 @@
             <tbody>
               <tr><td>Enable Banking Oy (Finland)</td><td>Henting av transaksjoner fra kundens bank (PSD2), når kunden kobler til banken</td><td>EU</td></tr>
               <tr><td>Recommand</td><td>Sending av EHF-fakturaer i Peppol-nettverket, gjennom kundens egen konto</td><td>EU</td></tr>
-              <tr><td>Google (Google Disk)</td><td>Lagring av fakturaer i kundens egen Google Disk, når en bruker kobler til</td><td>Etter brukerens Google-konto</td></tr>
+              <tr><td>Google (Google Disk)</td><td>Kopi av fakturaene (PDF) i kundens egen Google Disk, når en bruker kobler til</td><td>Etter brukerens Google-konto</td></tr>
             </tbody>
           </table>
         </div>
@@ -307,7 +314,7 @@
   </section>
   <section class="dt-sign" aria-label="Underskrift">
     <div><span class="lbl"><span class="nr">9.1</span>Sted og dato</span><span class="v">16. oktober 2026</span></div>
-    <div><span class="lbl"><span class="nr">9.2</span>Underskrift</span><span class="hand">Medinnova AS</span></div>
+    <div><span class="lbl"><span class="nr">9.2</span>Underskrift</span><span class="hand">MedInnova AS</span></div>
     <div><span class="lbl"><span class="nr">9.3</span>Spørsmål</span><span class="v"><a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a></span></div>
   </section>
 </div>
@@ -326,7 +333,7 @@
     </nav>
     <a class="btn pri kontaktknapp" href="./#kontakt">Kontakt oss →</a>
     <div class="bunnlinje">
-      <span>© 2026 Medinnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo · <a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a></span>
+      <span>© 2026 MedInnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo · <a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a></span>
       <span>Ingen informasjonskapsler eller sporing på dette nettstedet.</span>
     </div>
   </div>

@@ -97,11 +97,11 @@ export const config = {
   maskinportenKlientId: valgfri("MASKINPORTEN_KLIENT_ID"),
   maskinportenNokkelId: valgfri("MASKINPORTEN_NOKKEL_ID"),
   maskinportenNokkel: ((v) => (v && v !== "ikke-satt" ? v : undefined))(valgfri("MASKINPORTEN_NOKKEL")),
-  leverandorOrgnr: valgfri("LEVERANDOR_ORGNR") ?? "936564046", // Medinnova AS
+  leverandorOrgnr: valgfri("LEVERANDOR_ORGNR") ?? "936564046", // MedInnova AS
   altinnSystemId: valgfri("ALTINN_SYSTEM_ID"),
   // Navnet kunden ser i Altinn når tilgangen godkjennes.
   altinnSystemnavn: valgfri("ALTINN_SYSTEMNAVN") ?? "Admin Konsoll",
-  // A-meldingen til Skatteetatens API (docs/amelding.md): på når Medinnova AS har fått scopet
+  // A-meldingen til Skatteetatens API (docs/amelding.md): på når MedInnova AS har fått scopet
   // skatteetaten:innrapporteringamelding. Da ber systemet også om tilgangspakken «A-ordningen».
   // Uten: a-meldingen lastes ned som XML og lastes opp på skatteetaten.no.
   ameldingInnsending: ["1", "true", "ja"].includes((valgfri("AMELDING_INNSENDING") ?? "").toLowerCase()),
@@ -114,25 +114,25 @@ export const config = {
   // tilgangspakke som innsendingen.
   avstemmingUrl: valgfri("AVSTEMMING_URL"),
   // Sykepenger fra NAV (docs/nav.md): sykmeldingene og forespørslene om inntektsmelding hentes, og
-  // inntektsmeldingen sendes, når Medinnova AS har lagt scopet nav:helseytelser/sykepenger på
+  // inntektsmeldingen sendes, når MedInnova AS har lagt scopet nav:helseytelser/sykepenger på
   // Maskinporten-klienten. Da ber systemet også om tilgangspakken «Lønn med personopplysninger av
   // særlig kategori». Adressen følger miljøet; den kan overstyres (tester).
   navSykepenger: ["1", "true", "ja"].includes((valgfri("NAV_SYKEPENGER") ?? "").toLowerCase()),
   navUrl: valgfri("NAV_SYKEPENGER_URL"),
-  // Krav og betalinger og frister fra Skatteetaten (docs/skatteetaten-krav.md): på når Medinnova
+  // Krav og betalinger og frister fra Skatteetaten (docs/skatteetaten-krav.md): på når MedInnova
   // AS har lagt scopene skatteetaten:kravogbetalinger og skatteetaten:frister på
   // Maskinporten-klienten. Da ber systemet også om tilgangspakken «Krav, betalinger og utlegg», og
   // Regnskap får fanen «Skatteetaten». Adressene følger miljøet; de kan overstyres (tester).
   kravOgFrister: ["1", "true", "ja"].includes((valgfri("KRAV_OG_FRISTER") ?? "").toLowerCase()),
   kravUrl: valgfri("KRAV_OG_BETALINGER_URL"),
   fristerUrl: valgfri("FRISTER_URL"),
-  // Trekkpålegg fra Skatteetaten (docs/trekkpaalegg.md): på når Medinnova AS har fått scopet
+  // Trekkpålegg fra Skatteetaten (docs/trekkpaalegg.md): på når MedInnova AS har fått scopet
   // skatteetaten:trekkpaalegg (i testmiljøet fra 20.10.2026). Da ber systemet også om ressursen
   // «Informasjon om trekkpålegg» i Altinn, og Lønn får fanen «Trekkpålegg»: workeren henter
   // påleggene, og lønnskjøringen trekker dem. Adressen følger miljøet; den kan overstyres (tester).
   trekkpaalegg: ["1", "true", "ja"].includes((valgfri("TREKKPAALEGG") ?? "").toLowerCase()),
   trekkpaaleggUrl: valgfri("TREKKPAALEGG_URL"),
-  // Årsregnskapet til Brønnøysundregistrene gjennom Altinn (docs/aarsregnskap.md): på når Medinnova
+  // Årsregnskapet til Brønnøysundregistrene gjennom Altinn (docs/aarsregnskap.md): på når MedInnova
   // AS har lagt scopene altinn:instances.read og altinn:instances.write på Maskinporten-klienten. Da
   // ber systemet også om tilgangspakken «Regnskap og økonomirapportering», og årsregnskapet kan sendes
   // til signering i Altinn. Adressen til Brønnøysunds app følger miljøet; den kan overstyres (tester).

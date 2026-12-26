@@ -98,6 +98,14 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   fordi fakturaer, bilag, lønn og revisjonsloggen viser til den. Ansattkortet blir stående uten
   innloggingen, og en ny innlogging med samme adresse blir en ny konto. Innloggingssiden sier fra
   at kontoen er slettet (`0123_slett_konto.sql`, `server/src/slettKonto.ts`, `web/src/slettKonto.tsx`)
+- Opplysningene om kontoen: brukeren laster dem ned som en JSON-fil under Innstillinger → Min konto
+  → Opplysningene mine (og mens kontoen venter på godkjenning), for innsyn og dataportabilitet
+  (personvernforordningen art. 15 og 20) i det vi er behandlingsansvarlig for: det samme som
+  `slett_min_konto` sletter eller anonymiserer, og hvilke organisasjoner som har et ansattkort koblet
+  til kontoen. Det organisasjonene har registrert (ansattkortet, timene, lønnen), hører til dem, og
+  hemmeligheter (nøklene til push-varslene og Google Disk, passkey-nøkkelen, lenkene i
+  invitasjonene) er ikke med (`GET /api/meg/opplysninger`, `0135_mine_opplysninger.sql`,
+  `web/src/mineOpplysninger.tsx`)
 - `brukere.registrert_som`, `oppgitt_orgnr` og `oppgitt_orgnavn`: under «Opprett konto» velger den
   nye brukeren om den registrerer seg som person (uten organisasjonsnummer, og da bare Faktura)
   eller organisasjon (med organisasjonsnummeret), og skriver alltid inn sitt eget navn.

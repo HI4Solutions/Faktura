@@ -1,5 +1,5 @@
 // Maskinporten (Digdir): tilgangstoken til Altinn og Skatteetaten. Leverandøren av løsningen
-// (config.leverandorOrgnr, Medinnova AS) har én klient i Maskinporten med en privat RSA-nøkkel;
+// (config.leverandorOrgnr, MedInnova AS) har én klient i Maskinporten med en privat RSA-nøkkel;
 // den offentlige nøkkelen er lagt inn på klienten i Samarbeidsportalen, med nøkkel-ID-en (kid)
 // i config.maskinportenNokkelId. Tokenet bestilles med et JWT signert med nøkkelen (RFC 7523).
 // Med kunde bestilles tokenet for systembrukeren kunden har gitt systemet i Altinn

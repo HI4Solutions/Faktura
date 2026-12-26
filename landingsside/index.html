@@ -26,9 +26,9 @@
 <link rel="preload" href="fonter/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonter/schibsted-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="felles.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "Medinnova AS", "legalName": "Medinnova AS", "url": "https://adminkonsoll.no", "logo": "https://adminkonsoll.no/favicon.svg", "email": "post@adminkonsoll.no", "identifier": {"@type": "PropertyValue", "propertyID": "Organisasjonsnummer", "value": "936564046"}, "brand": {"@type": "Brand", "name": "Admin Konsoll"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "MedInnova AS", "legalName": "MedInnova AS", "url": "https://adminkonsoll.no", "logo": "https://adminkonsoll.no/favicon.svg", "email": "post@adminkonsoll.no", "address": {"@type": "PostalAddress", "streetAddress": "Olasrudveien 23", "postalCode": "1284", "addressLocality": "Oslo", "addressCountry": "NO"}, "contactPoint": {"@type": "ContactPoint", "contactType": "customer support", "email": "post@adminkonsoll.no", "availableLanguage": "nb"}, "identifier": {"@type": "PropertyValue", "propertyID": "Organisasjonsnummer", "value": "936564046"}, "brand": {"@type": "Brand", "name": "Admin Konsoll"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Admin Konsoll", "url": "https://adminkonsoll.no/", "inLanguage": "nb-NO"}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Admin Konsoll", "applicationCategory": "BusinessApplication", "operatingSystem": "Nettleser, iOS, Android", "url": "https://adminkonsoll.no/", "inLanguage": "nb-NO", "description": "Admin Konsoll samler faktura, vaktplan og lønn for norske foretak. EHF, a-melding og lønnsslipper i én løsning der alt henger sammen.", "publisher": {"@type": "Organization", "name": "Medinnova AS"}, "featureList": ["Faktura og kreditnota", "EHF / Peppol", "Vaktplan og turnus", "Timer, ferie og fravær", "Lønnskjøring og lønnsslipper", "A-melding"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Admin Konsoll", "applicationCategory": "BusinessApplication", "operatingSystem": "Nettleser, iOS, Android", "url": "https://adminkonsoll.no/", "inLanguage": "nb-NO", "description": "Admin Konsoll samler faktura, vaktplan og lønn for norske foretak. EHF, a-melding og lønnsslipper i én løsning der alt henger sammen.", "publisher": {"@type": "Organization", "name": "MedInnova AS"}, "featureList": ["Faktura og kreditnota", "EHF / Peppol", "Vaktplan og turnus", "Timer, ferie og fravær", "Lønnskjøring og lønnsslipper", "A-melding"]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Fører Admin Konsoll lønnen for oss?", "acceptedAnswer": {"@type": "Answer", "text": "Nei. Admin Konsoll er et verktøy dere bruker selv. Verktøyet regner ut og foreslår, og dere kontrollerer og godkjenner lønnskjøringen og a-meldingen, selv eller med regnskapsføreren deres. Ansvaret er deres."}}, {"@type": "Question", "name": "Kan regnskapsføreren vår få tilgang?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. Gi regnskapsføreren tilgang med byråets organisasjonsnummer. Byrået må godta, og dere kan trekke tilgangen når som helst. Rapportene kan også sendes på e-post den 1. hver måned."}}, {"@type": "Question", "name": "Hvordan får vi inn de ansatte?", "acceptedAnswer": {"@type": "Answer", "text": "Importer fra lønnssystemet dere har, eller fra Excel og CSV. En lønnsslipp som PDF eller bilde kan også leses inn til ansattopplysninger."}}, {"@type": "Question", "name": "Hvordan sendes EHF?", "acceptedAnswer": {"@type": "Answer", "text": "Gjennom foretakets egen konto hos en tilbyder i Peppol-nettverket. Den kobles til i innstillingene."}}, {"@type": "Question", "name": "Hvilke banker virker?", "acceptedAnswer": {"@type": "Answer", "text": "Banker som deler kontoinformasjon etter PSD2-reglene. Flere kontoer og banker kan kobles til samme foretak."}}, {"@type": "Question", "name": "Kan de ansatte bruke mobilen?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. De ansatte har egen innlogging, ser vaktene og lønnsslippene, fører timer, melder fravær og får push-varsler."}}, {"@type": "Question", "name": "Må vi ha alle modulene?", "acceptedAnswer": {"@type": "Answer", "text": "Nei. Faktura, Personal og Lønn slås på hver for seg. Lønn krever Personal."}}]}</script>
 <style>
 /* Forsiden som blankett: et forhåndstrykt skjema i merkets blå, utfylt i skrivemaskinskrift.
@@ -386,7 +386,7 @@ h1.stor .blaa { color: var(--ink); }
   <div class="moduler">
     <article class="modul">
       <div class="modul-h"><span class="bokst">1A</span><h3>Faktura</h3></div>
-      <p>Send, purr og få betalt. Innbetalingene fra banken foreslås koblet til riktig faktura.</p>
+      <p>Send, purr og få betalt. Innbetalingene fra banken registreres på riktig faktura, og dere bekrefter det som er usikkert.</p>
       <ul class="liste">
         <li><i class="x" aria-hidden="true"></i>Faktura og kreditnota, hel eller delvis, med vedlegg</li>
         <li><i class="x" aria-hidden="true"></i>EHF gjennom foretakets egen tilknytning til Peppol-nettverket</li>
@@ -466,7 +466,7 @@ h1.stor .blaa { color: var(--ink); }
         <tr><td class="p">2.4</td><td class="n">Utbetaling</td><td class="du">Betaler i nettbanken</td><td class="ak"><span class="mini-st b">Utkast</span>Lager lønnsslippene og betalingsfila til nettbanken</td></tr>
         <tr><td class="p">2.5</td><td class="n">A-melding</td><td class="du">Kontrollerer og leverer</td><td class="ak"><span class="mini-st b">Utkast</span>Setter opp a-meldingen fra lønnskjøringen og kontrollerer den før fila lages</td></tr>
         <tr><td class="p">2.6</td><td class="n">Faktura sendt</td><td class="du">Lager og sender fakturaen</td><td class="ak"><span class="mini-st b">Utkast</span>Sender den som EHF eller e-post og varsler når den forfaller</td></tr>
-        <tr><td class="p">2.7</td><td class="n">Penger inn på konto</td><td class="du">Avklarer det som er usikkert</td><td class="ak"><span class="mini-st b">Forslag</span>Henter innbetalingene fra banken tre ganger om dagen og foreslår hvilken faktura de hører til</td></tr>
+        <tr><td class="p">2.7</td><td class="n">Penger inn på konto</td><td class="du">Avklarer det som er usikkert</td><td class="ak"><span class="mini-st b">Registrert</span>Henter innbetalingene fra banken tre ganger om dagen og registrerer dem på riktig faktura. Det som er usikkert, blir et forslag</td></tr>
       </tbody>
       <tfoot><tr><td class="p">2.8</td><td colspan="3"><div class="sumrad"><span class="lbl">Ansvar</span><span class="v sum">Verktøyet klargjør, dere godkjenner.</span><span class="stempel blaa">Klar til kontroll</span></div></td></tr></tfoot>
     </table>
@@ -548,7 +548,7 @@ h1.stor .blaa { color: var(--ink); }
       <span class="valg"><i class="x" aria-hidden="true"></i>Virksomheter som fakturerer</span>
       <p>Konsulenter, håndverkere, byråer, butikker og alle andre som sender fakturaer.</p>
       <ul class="liste">
-        <li><i class="x" aria-hidden="true"></i>Faktura, EHF og purring, med forslag til kobling av innbetalingene</li>
+        <li><i class="x" aria-hidden="true"></i>Faktura, EHF og purring, med innbetalingene registrert på riktig faktura</li>
         <li><i class="x" aria-hidden="true"></i>Gjentakende fakturaer og avtalte makstak</li>
         <li><i class="x" aria-hidden="true"></i>Rapportene til regnskapsføreren hver måned</li>
       </ul>
@@ -720,7 +720,7 @@ h1.stor .blaa { color: var(--ink); }
     </nav>
     <a class="btn pri kontaktknapp" href="#kontakt">Kontakt oss →</a>
     <div class="bunnlinje">
-      <span>© 2026 Medinnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo · <a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a></span>
+      <span>© 2026 MedInnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo · <a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a></span>
       <span>Ingen informasjonskapsler eller sporing på dette nettstedet.</span>
     </div>
   </div>

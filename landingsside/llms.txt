@@ -1,0 +1,52 @@
+# Admin Konsoll
+
+> Nettbasert programvare for norske foretak som samler faktura, personal (vaktplan, timer og fravær) og lønn i én løsning. Verktøyet regner ut og klargjør, og kunden kontrollerer og godkjenner. Admin Konsoll leveres av MedInnova AS (org.nr. 936 564 046) i Oslo.
+
+Admin Konsoll er programvare som foretaket bruker selv. MedInnova AS fører ikke lønn eller regnskap for kundene. Kunden, eller regnskapsføreren deres, kontrollerer og godkjenner lønnskjøringen, a-meldingen og fakturaene.
+
+## Modulene
+
+Modulene slås på hver for seg. Lønn krever Personal.
+
+- Faktura: faktura og kreditnota (hel eller delvis) med vedlegg, EHF gjennom foretakets egen tilknytning til Peppol-nettverket, gjentakende fakturaer, purring og inkassovarsel. Innbetalingene hentes fra banken kl. 07, 12 og 18 (kontoinformasjon etter PSD2) og registreres på riktig faktura. Det som er usikkert, bekrefter kunden.
+- Personal: vaktplan som følger arbeidsmiljøloven, med varsel når en vakt bryter reglene. Turnus med dag-, kveld- og nattevakter, foreslått for opptil 13 uker. Timer, overtid, timebank, feriebank og egenmelding. Vaktbytte, tavle med rullering og sjekklister. De ansatte har egen innlogging og får push-varsler.
+- Lønn: utkast til lønnskjøring fra timene, vaktene og fraværet. Skattetrekk etter Skatteetatens trekktabeller. Feriepenger, OTP, sykepenger og arbeidsgiveravgift per sone. Lønnsslipper som PDF og betalingsfil til nettbanken. A-melding og årsoversikt for hver ansatt.
+
+## Hvem det er laget for
+
+- Virksomheter som fakturerer: konsulenter, håndverkere, byråer, butikker og andre som sender fakturaer.
+- Virksomheter med ansatte, i alle bransjer: fast ansatte, vakter, turnus eller timelønn.
+- Regnskapsbyråer: alle klientene i én innlogging. Byrået får tilgang bare når klienten gir det, og klienten kan trekke tilgangen når som helst. Rapportene kan sendes på e-post den 1. hver måned.
+
+## Spørsmål og svar
+
+- Fører Admin Konsoll lønnen for oss? Nei. Verktøyet regner ut og foreslår, og kunden kontrollerer og godkjenner, selv eller med regnskapsføreren sin.
+- Hvordan får vi inn de ansatte? Fra lønnssystemet dere har, fra Excel eller CSV, eller ved å lese inn en lønnsslipp som PDF eller bilde.
+- Hvordan sendes EHF? Gjennom foretakets egen konto hos en tilbyder i Peppol-nettverket, koblet til i innstillingene.
+- Hvilke banker virker? Banker som deler kontoinformasjon etter PSD2-reglene. Flere kontoer og banker kan kobles til samme foretak. Appen kan bare lese kontoene, ikke flytte penger.
+- Kan de ansatte bruke mobilen? Ja. De ser vaktene og lønnsslippene, fører timer, melder fravær og får push-varsler.
+
+## Sikkerhet og personvern
+
+- Hvert foretak har sine egne data, og tilgangen håndheves i selve databasen.
+- Innlogging med passord og tofaktor, eller med passkey. Nye kontoer godkjennes før de slipper inn.
+- Databasen og filene ligger i Googles datasenter i Finland. Kunstig intelligens (Gemini på Vertex AI) kjører i Frankfurt, brukes bare når foretaket har slått den på, og foreslår bare.
+- Utstedte fakturaer endres aldri. Feil rettes med kreditnota.
+- Nettstedet har ingen informasjonskapsler, analyse eller annonser.
+
+## Kom i gang
+
+Konto opprettes med «Opprett konto» på forsiden: bekreft e-postadressen og velg modulene. Kontoen godkjennes av Admin Konsoll før den slipper inn.
+
+## Kontakt
+
+MedInnova AS, org.nr. 936 564 046, Olasrudveien 23, 1284 Oslo. E-post: post@adminkonsoll.no. Kontaktskjemaet står nederst på forsiden.
+
+## Sidene
+
+- [Forsiden](https://adminkonsoll.no/): modulene, hvem som gjør hva, et eksempel og spørsmål og svar
+- [Personvernerklæring](https://adminkonsoll.no/personvern.html)
+- [Bruksvilkår](https://adminkonsoll.no/vilkar.html)
+- [Databehandleravtale](https://adminkonsoll.no/databehandleravtale.html)
+- [Underleverandører](https://adminkonsoll.no/underleverandorer.html)
+- [Informasjonskapsler og lokal lagring](https://adminkonsoll.no/informasjonskapsler.html)

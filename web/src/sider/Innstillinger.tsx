@@ -16,6 +16,7 @@ import { forberedVelger, velgMappe } from "../googleVelger";
 import { erAvbrutt, foreslattNavn, leggTilPasskey, passkeyFeil, stotterPasskey } from "../passkey";
 import { SlettOrganisasjon } from "../slettOrg";
 import type { Avtaler } from "../avtaler";
+import { MineOpplysninger } from "../mineOpplysninger";
 import { SlettKonto } from "../slettKonto";
 
 type OrgDel = "organisasjon" | "faktura" | "betaling";
@@ -87,6 +88,7 @@ function underfaner(fane: InnstillingFane, org: MinOrg | null, orgs: MinOrg[]): 
       return [
         ["innlogging", "Innlogging"],
         ...(orgs.some((o) => harFunksjon(o, "google_disk")) ? [["disk", "Google Disk"] as [string, string]] : []),
+        ["opplysninger", "Opplysningene mine"],
         ["slett", "Slett kontoen"],
       ];
     case "app":
@@ -800,10 +802,12 @@ function PersonalOppsett({ del }: { del: string }) {
   );
 }
 
-// Min konto: innloggingen (passkeys og autentiseringsappen) og Google Disk.
+// Min konto: innloggingen (passkeys og autentiseringsappen), Google Disk, opplysningene om kontoen og
+// slettingen.
 function MinKonto({ del }: { del: string }) {
   const { meg } = useKonto();
   if (del === "disk") return <GoogleDisk />;
+  if (del === "opplysninger") return <MineOpplysninger />;
   if (del === "slett") return <SlettKonto />;
   return (
     <div className="kort">

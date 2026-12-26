@@ -16,7 +16,8 @@ bygges ikke; filene publiseres som de er.
 | `felles.css` | Felles stil, skriftene, toppen, bunnen og arkene |
 | `nettsted.js` | Måler hvor toppen slutter (`--hode`), sender kontaktskjemaet og går rett til appen når nettstedet åpnes fra Hjem-skjermen av en som er logget inn ([Hjem-skjermen](#hjem-skjermen)). Sideskiftet gjør nettleseren selv. Uten skriptet virker alt |
 | `fonter/` | Inter, Schibsted Grotesk og IBM Plex Mono (SIL Open Font License, lisensene ligger ved) |
-| `robots.txt`, `sitemap.xml`, `og-bilde.png`, `favicon.svg` | SEO og deling |
+| `robots.txt`, `sitemap.xml`, `og-bilde.png`, `favicon.svg` | SEO og deling. `robots.txt` lar søkemotorer og KI-tjenester lese hele nettstedet, men ikke API-et; appen har `noindex` (`web/index.html`), så appens sider og adresser som ikke finnes, ikke kommer i søkemotorene |
+| `llms.txt` | Fakta om tjenesten for KI-tjenester ([llmstxt.org](https://llmstxt.org)): modulene, hvem den er laget for, spørsmålene og svarene, sikkerheten og kontakten. Bare det som står på sidene; rettes når forsiden endres |
 | `ikoner/` | Appens ikon for Hjem-skjermen: symbolet alene (laget med `scripts/lag-ikoner.mjs`, som i `web/public/ikoner`) |
 | `firebase.json` | Firebase Hosting: korte adresser (`/vilkar` → `/vilkar.html`), sikkerhetshoder (CSP på sidene), hurtigbuffer, og alt annet videre til API-et, som sender gamle lenker til appen. Med appen under `/app` får den appens regler i tillegg ([Publisering](#publisering)) |
 
@@ -118,16 +119,35 @@ med. Logoen i appen står også som her i lyst utseende (`docs/merkevare/README.
 ## Fylt inn og bekreftet
 
 - **Forretningsadressen**: Olasrudveien 23, 1284 Oslo, i alle sidene.
-- **Leverandøren** og avtaleparten er Medinnova AS (org.nr. 936 564 046), samme som `LEVERANDOR_ORGNR`
-  i `server/src/config.ts`.
+- **Leverandøren** og avtaleparten er MedInnova AS (org.nr. 936 564 046), samme som `LEVERANDOR_ORGNR`
+  i `server/src/config.ts`. Navnet skrives «MedInnova AS» i all tekst brukerne ser.
 - **E-postadressen** for henvendelser er `post@adminkonsoll.no` (avsenderen i `config.ts`), og den tar
-  imot e-post.
+  imot e-post gjennom Resend. Personvernerklæringen (§ 3) sier at henvendelsene lagres i tjenesten for
+  plattformadministratorene og slettes automatisk etter 12 måneder.
+- **Regionen**: databasen, filene og nøklene ligger i Finland (`europe-north1`; omskrivingene til API-et
+  i `firebase.json` og `scripts/publiser-hosting.sh` krever at API-et ligger der), køene og de planlagte
+  jobbene i Belgia (`europe-west1`, `jobs_region`) og KI i Frankfurt (`europe-west3`, `AI_REGION`).
+  Innloggingen, leveringen av nettsidene og loggingen (standard loggbøtte uten region) er globale
+  tjenester, og det står i dokumentene.
+- **Modulene**: dokumentene nevner bare Faktura, Personal og Lønn, som nettstedet. Når Regnskap lanseres,
+  må vilkårene (§ 2, § 4 og § 9), personvernerklæringen og databehandleravtalen (vedlegg 1–3) få det med
+  igjen, med SAF-T, mva-meldingen og ID-porten.
 
 ## Må bekreftes
 
-- **Regionen**: dokumentene sier at databasen og filene ligger i EU. Bekreft `GCP_REGION` (standard
-  `europe-north1`, Finland).
-- **Underleverandørene**: bekreft juridisk enhet og overføringsgrunnlag for Resend og Recommand.
+- **Ny versjon av bruksvilkårene og databehandleravtalen**: teksten er endret 26.12.2026 (navnet,
+  modulene uten Regnskap, avtaleinngåelsen, mislighold, slettingen og sikkerhetstiltakene), men
+  versjonen står fortsatt som 1.0, så ingen må godta på nytt ennå. Før endringene publiseres, bør de få
+  versjon 1.1 og datoen i en ny migrering, som under.
+- **Regionen**: bekreft at `GCP_REGION` er `europe-north1` og at `AI_REGION` er tom eller `europe-west3`.
+- **Underleverandørene**: bekreft juridisk enhet og overføringsgrunnlag for Resend og Recommand, at
+  domenet hos Resend ligger i EU-regionen, og hvor lenge Resend selv beholder e-post som tas imot.
+- **reCAPTCHA**: tjenestekontoen har tilgang til reCAPTCHA Enterprise, men koden bruker det ikke. Er
+  det slått på for innloggingen i Identity Platform, setter Google informasjonskapsler, og siden om
+  informasjonskapsler må si det.
+- **Sletting som ikke er laget ennå**: kontoer som er avvist, slettes ikke av seg selv (de kan slette
+  seg selv), og loggen over organisasjoner som ble slettet med en gang, beholder navnet og
+  e-postadressen til den som slettet. Dokumentene sier hvordan det er nå.
 - **Pris**: vilkårene viser til «gjeldende prisliste eller egen avtale». Det finnes ingen prisliste ennå.
 - Dokumentene er skrevet ut fra hvordan løsningen faktisk virker, men bør gjennomgås av en advokat
   før de tas i bruk.
@@ -175,23 +195,25 @@ testflaten ligger nettstedet på `test.adminkonsoll.no`, med testappen under `/a
 - `felles.css` og `nettsted.js` får en kontrollsum av innholdet i adressen (`felles.css?v=…`) når de
   publiseres. Sidene hentes alltid på nytt, men stilarket lagres en time, og en ny side med et gammelt
   stilark mangler blant annet den faste toppen.
-- Når et dokument endres, oppdateres versjonen og datoen i dokumentet og i en ny migrering for
-  `faktura.avtaler` samtidig (servertesten `avtaler.test.ts` sjekker at de stemmer). Organisasjonene
-  må da godta den nye versjonen.
+- Når bruksvilkårene eller databehandleravtalen endres, oppdateres versjonen og datoen i dokumentet og
+  i en ny migrering for `faktura.avtaler` samtidig (servertesten `avtaler.test.ts` sjekker at de
+  stemmer). Eiere og administratorer må da godta den nye versjonen før de bruker organisasjonen videre.
+  Personvernerklæringen, underleverandørene og informasjonskapslene godtas ikke; der endres bare
+  versjonen og datoen på siden.
 
 ## Personvern på nettstedet
 
 - Ingen informasjonskapsler, analyse eller sporing, så det trengs ikke samtykkebanner.
 - Kontaktskjemaet lagrer ingenting i nettleseren. Det man skriver, sendes på e-post til oss
   (gjennom Resend, som står blant underleverandørene). Personvernerklæringen dekker det i § 3,
-  «Svare på henvendelser og gi brukerstøtte»; teksten er ikke endret.
+  «Svare på henvendelser og gi brukerstøtte», sammen med e-post til `post@adminkonsoll.no`.
 - Skriftene ligger på eget domene. Siden henter ingenting fra andre domener (sjekket i nettleser).
 
 ## Funn i appen (GDPR), rettet
 
 1. Inter ligger i appen (`web/src/fonter/`), og appen henter ingenting fra Google Fonts.
 2. Brukeren kan slette sin egen konto under Innstillinger → Min konto → Slett kontoen. Personvern-
-   erklæringen (§ 9) sier fortsatt at det gjøres ved å skrive til oss; teksten er ikke endret.
+   erklæringen (§ 9) beskriver det fra versjon 1.1.
 3. Regnskapsmaterialet i stengte organisasjoner slettes når oppbevaringstiden er ute, med filene
    (`docs/arkitektur.md`, sletting av organisasjoner).
 4. Bruksvilkårene og databehandleravtalen godtas når en organisasjon opprettes, og versjonene, hvem og

@@ -79,8 +79,9 @@ const APNE: [string, string][] = [
   ["PATCH", "/api/meg"],
   ["POST", "/api/meg/bekreftelse"],
   ["POST", "/api/invitasjoner/aksepter"],
-  // Også en konto som venter eller er avvist, kan slettes.
+  // Også en konto som venter eller er avvist, kan slettes, og opplysningene om den lastes ned.
   ["DELETE", "/api/meg"],
+  ["GET", "/api/meg/opplysninger"],
 ];
 
 export const krevGodkjentKonto: MiddlewareHandler = async (c, next) => {

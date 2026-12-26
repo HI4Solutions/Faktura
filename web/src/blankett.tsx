@@ -90,7 +90,7 @@ export function Blankett({ kode, navn, handling, children }: { kode: string; nav
           </a>
           <div className="bunnlinje">
             <span>
-              © {new Date().getFullYear()} Medinnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo ·{" "}
+              © {new Date().getFullYear()} MedInnova AS · Org.nr. 936 564 046 · Olasrudveien 23, 1284 Oslo ·{" "}
               <a href="mailto:post@adminkonsoll.no">post@adminkonsoll.no</a>
             </span>
             <span>Data lagret i EU</span>
