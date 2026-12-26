@@ -176,7 +176,7 @@ bare når kunden har rapportert gjennom systemet minst én gang, for eksempel a-
 - Med systembruker må forespørselen til kunden ha ressursen `ske-informasjon-om-trekkpaalegg`.
   Systemet ber om den når `TREKKPAALEGG` er på.
 - Skatteetaten varsler nye trekkpålegg gjennom Dialogporten. Appen henter dem den 1., 10. og 20.
-  i måneden.
+  i måneden og tre dager før lønnsdagen.
 - Oppsettet og testplanen står i [trekkpaalegg.md](trekkpaalegg.md).
 
 ### Mva-meldingen

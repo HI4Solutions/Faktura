@@ -18,8 +18,10 @@ API-et for trekkpålegg. Admin Konsoll henter påleggene og trekker dem i lønne
   få den hver måned.
 
 Påleggene hentes den 1., 10. og 20. i måneden fra kl. 06 (de samme dagene som endringene i
-skattekortene; blir en dag hoppet over, hentes de senere), med en gang tilgangen er gitt, og når
-noen trykker «Hent nå» (høyst én gang i minuttet). De som ser lønnen, ser fanen.
+skattekortene; blir en dag hoppet over, hentes de senere), og fra kl. 06 tre dager før lønnsdagen
+når lønnskjøringen ikke er godkjent, så nye pålegg kommer med i lønnen. De hentes også med en gang
+tilgangen er gitt, og når noen trykker «Hent nå» (høyst én gang i minuttet). De som ser lønnen,
+ser fanen.
 
 Hentingen er av til bryteren `TREKKPAALEGG` er på. Den er på i testmiljøet
 (`infra/terraform/miljo/test.tfvars`); i produksjon settes GitHub-variabelen `TREKKPAALEGG` til

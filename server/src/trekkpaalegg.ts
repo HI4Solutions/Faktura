@@ -1,9 +1,9 @@
 // Trekkpålegg fra Skatteetaten i workeren (0127_trekkpaalegg.sql, docs/trekkpaalegg.md). Med
 // systembrukeren organisasjonen har gitt systemet i Altinn (ressursen «Informasjon om
 // trekkpålegg») og scopet skatteetaten:trekkpaalegg hentes siste versjon av alle påleggene der
-// organisasjonen er trekkpliktig: den 1., 10. og 20. i måneden fra kl. 06, med en gang tilgangen
-// er gitt, og når appen ber om det («Hent nå»). Før Skatteetaten har lagt inn pålegg, er svaret
-// en tom liste.
+// organisasjonen er trekkpliktig: den 1., 10. og 20. i måneden og tre dager før lønnsdagen (fra
+// kl. 06), med en gang tilgangen er gitt, og når appen ber om det («Hent nå»). Før Skatteetaten
+// har lagt inn pålegg, er svaret en tom liste.
 //
 // Hvert pålegg lagres med siste versjon; et pålegg som alt er lagret med samme eller en nyere
 // versjon (sekvensnummeret), endres ikke. Skyldneren (fødselsnummeret) kobles til den ansatte med
@@ -307,14 +307,17 @@ export async function hentTrekkpaalegg(org: string): Promise<{ antall: number; n
 // Hvert minutt (hjerteslaget): organisasjonene med ressursen og Lønn som ikke er hentet ennå
 // (tilgangen er nettopp gitt), og den 1., 10. og 20. i måneden fra kl. 06 de andre (de samme
 // dagene som endringene i skattekortene): de som ikke er forsøkt siden den siste av dem kl. 06,
-// norsk tid (blir en dag hoppet over, tas de senere). De merkes først, så de ikke legges i kø
+// norsk tid (blir en dag hoppet over, tas de senere). Dessuten fra kl. 06 tre dager før
+// lønnsdagen for en lønnskjøring som ikke er godkjent, så nye pålegg kommer med i lønnen (er de
+// ikke forsøkt siden da, tas de fram til lønnsdagen). De merkes først, så de ikke legges i kø
 // hvert minutt mens de hentes. naa: tidspunktet (i testene et annet).
 export async function planleggTrekkpaalegg(naa = new Date()): Promise<number> {
   if (!config.trekkpaalegg) return 0;
   const rader = await somSystem((db) =>
     alle<{ org_id: string }>(
       db,
-      // s: klokka i Norge seks timer tilbake, så dagen begynner kl. 06; fra: siste hentedag kl. 06.
+      // s: klokka i Norge seks timer tilbake, så dagen begynner kl. 06; g.fra: siste hentedag kl. 06;
+      // f.fra: tre dager før lønnsdagen kl. 06.
       `with n as (select ($2::timestamptz at time zone 'Europe/Oslo') - interval '6 hours' as s),
             grense as (
               select (date_trunc('month', s)
@@ -328,7 +331,12 @@ export async function planleggTrekkpaalegg(naa = new Date()): Promise<number> {
          cross join grense g
          left join faktura.trekkpaalegg_henting h on h.org_id = t.org_id
         where t.status = 'godkjent' and $1 = any(t.pakker) and faktura.har_funksjon(t.org_id, 'lonn')
-          and (h.forsokt is null or h.forsokt < g.fra)
+          and (h.forsokt is null or h.forsokt < g.fra
+               or exists (select 1 from faktura.lonnskjoringer k
+                           cross join lateral (select (k.utbetalingsdato - 3 + time '06:00') at time zone 'Europe/Oslo' as fra) f
+                           where k.org_id = t.org_id and k.status = 'utkast'
+                             and f.fra <= $2::timestamptz and h.forsokt < f.fra
+                             and k.utbetalingsdato >= ($2::timestamptz at time zone 'Europe/Oslo')::date))
        on conflict (org_id) do update set forsokt = excluded.forsokt
        returning org_id`,
       [TREKKPAALEGG_RESSURS, naa],

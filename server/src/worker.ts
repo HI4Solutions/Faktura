@@ -791,10 +791,10 @@ export function lagWorker() {
   // forespørslene om tilgang til skattekort som venter på godkjenning i Altinn, og
   // a-meldingene som venter på tilbakemelding. Krav og frister fra Skatteetaten hentes når tilgangen
   // er godkjent og hver mandag fra kl. 06 (skatteetatenKrav.ts), trekkpåleggene når tilgangen er
-  // godkjent og den 1., 10. og 20. i måneden fra kl. 06 (trekkpaalegg.ts), og årsregnskapene
-  // som venter på signering i Altinn, sjekkes (aarsregnskapInnsending.ts). Mva-innsendinger der
-  // innloggingen i ID-porten ikke ble fullført, avbrytes (mvaInnsending.ts). Lønnsutkastene der
-  // noe er endret, regnes ut på nytt,
+  // godkjent, den 1., 10. og 20. i måneden og tre dager før lønnsdagen (trekkpaalegg.ts), og
+  // årsregnskapene som venter på signering i Altinn, sjekkes (aarsregnskapInnsending.ts).
+  // Mva-innsendinger der innloggingen i ID-porten ikke ble fullført, avbrytes (mvaInnsending.ts).
+  // Lønnsutkastene der noe er endret, regnes ut på nytt,
   // fakturaene og innbetalingene som ikke er bokført, bokføres (salgBokforing.ts), og bankpostene
   // avstemmes (bankAvstemming.ts). Fra kl. 08 den 1. går månedsavslutningen (maanedsavslutning.ts), og
   // når den er ferdig for alle, månedsrapportene til regnskapsførerne som har bedt om dem.

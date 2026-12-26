@@ -1128,8 +1128,9 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   alle påleggene) med systembrukeren i Altinn og scopet `skatteetaten:trekkpaalegg`. Altinn får
   ressursen «Informasjon om trekkpålegg» som enkeltrettighet (`rights` og `requiredRights`;
   `tilAltinn` i `server/src/altinn.ts`), ved siden av tilgangspakkene. Hjerteslaget legger
-  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå og den 1., 10. og 20. i
-  måneden fra kl. 06 (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon;
+  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå, den 1., 10. og 20. i
+  måneden fra kl. 06, og fra kl. 06 tre dager før lønnsdagen for en lønnskjøring som ikke er
+  godkjent (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon;
   skyldneren kobles til den ansatte med fødselsnummeret (bare fødselsdatoen lagres), og
   `faktura.koble_trekkpaalegg` lager det faste trekket (`lonnstrekk.paalegg_id`, uten beløp og
   prosent). Lønnskjøringen trekker
@@ -1469,7 +1470,7 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   organisasjonen har kjørt lønn de siste tre månedene, har ansatte i arbeid og ikke har slått det av
   (`lonn_oppsett.auto_kjoring`), med varsel til eier og administrator; regner ut utkastene som ikke
   er regnet ut det siste døgnet; minner på kjøringen som ikke er godkjent tre dager før lønnsdagen
-  (én gang, `paaminnet`); og rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
+  (én gang, `paaminnet`; trekkpåleggene hentes samme morgen fra kl. 06); og rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
   Kjøringen viser når den sist ble regnet ut, og timene i måneden som er levert og ikke godkjent
   (eller ført og ikke levert). En kjøring regnes alltid ut på nytt når den godkjennes
 - `skattekort_tilgang`, `altinn_system` og skattekortet på `ansatte` (`0068_skattekort_fra_skatteetaten.sql`,

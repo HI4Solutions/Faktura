@@ -3,7 +3,8 @@
 // har sendt organisasjonen: hvem det gjelder (den ansatte, eller fødselsdatoen når skyldneren ikke
 // er registrert med fødselsnummer), trekket som gjelder nå og det neste, KID-en og kontonummeret,
 // det som er trukket, periodene og merknadene. Lønnskjøringen trekker dem (det som gjelder på
-// utbetalingsdatoen). Hentes den 1., 10. og 20. i måneden; «Hent nå» ber workeren hente.
+// utbetalingsdatoen). Hentes den 1., 10. og 20. i måneden og tre dager før lønnsdagen; «Hent nå»
+// ber workeren hente.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, hent } from "../api";
@@ -200,7 +201,7 @@ export function Trekkpaalegg() {
           </p>
         ) : (
           <p className="liten">
-            Påleggene hentes fra Skatteetaten den 1., 10. og 20. i måneden{s.henting.hentet ? `, sist ${tid(s.henting.hentet)}` : ""}.
+            Påleggene hentes fra Skatteetaten den 1., 10. og 20. i måneden og tre dager før lønnsdagen{s.henting.hentet ? `, sist ${tid(s.henting.hentet)}` : ""}.
             {s.henting.hentet && !s.henting.feil && ` Skatteetaten ga ${s.henting.antall === 1 ? "1 pålegg" : `${s.henting.antall ?? 0} pålegg`}.`}
           </p>
         )}
