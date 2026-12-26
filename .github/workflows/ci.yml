@@ -79,6 +79,10 @@ jobs:
           UT="$RUNNER_TEMP/steg1" APP_URL=https://adminkonsoll.no NETTSTED_URL=https://adminkonsoll.no bash scripts/publiser-hosting.sh
           test -f "$RUNNER_TEMP/steg1/standard/dist/vilkar.html"
           test -f "$RUNNER_TEMP/steg1/nettsted/index.html"
+      # Docken for iPhone Duo i Chromium (test/dokk.test.mjs, Playwright), med nettleseren til
+      # Playwright-versjonen i package-lock.json.
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
 
   terraform:
     name: Terraform fmt og validate

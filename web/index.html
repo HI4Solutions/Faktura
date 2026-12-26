@@ -3,6 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iPhone Duo, den ytre skjermen: hovedmenyen står som en dock i kolonnen til høyre (styles.css,
+         «iPhone Duo»). Ingen API sier hvilken skjerm det er, så vinduet avgjør: data-dock på <html>
+         før siden tegnes, og på nytt ved resize, når appen er åpnet fra hjemskjermen, skjermen står,
+         det er plass til en side på 320–560 px ved siden av kolonnen (84 px), og enten bare høyre
+         side er utenfor det trygge området, eller vinduet er bredt (W/H ≥ 0,66; vanlige iPhoner er
+         under 0,6). I Safari har Safari kolonnen selv. Testet i Chromium: web/test/dokk.test.mjs. -->
+    <script>(function(){var w=window,d=document,r=d.documentElement;
+function n(v){v=parseFloat(v);return v>0?v:0}
+function u(){try{
+  var s=w.navigator.standalone===true||w.matchMedia("(display-mode: standalone)").matches,o=false;
+  if(s){var p=d.createElement("div");
+    p.style.cssText="position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    r.appendChild(p);var c=w.getComputedStyle(p),R=n(c.paddingRight),L=n(c.paddingLeft);r.removeChild(p);
+    var W=w.innerWidth,H=w.innerHeight,x=W-L-Math.max(84,R);
+    o=H>W&&x>=320&&x<=560&&(R-L>=40||W/H>=0.66)}
+  if(o)r.setAttribute("data-dock","");else r.removeAttribute("data-dock")
+}catch(e){}}u();w.addEventListener("resize",u)})()</script>
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#fcfcfd" />
     <script>
