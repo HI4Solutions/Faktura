@@ -28,7 +28,7 @@ grant execute on all functions in schema test to public;
 \c :api
 -- Versjonene som gjelder, kan leses av appen.
 select test.er((select string_agg(type || '=' || versjon || sti, ',' order by type) from faktura.avtaler),
-               'databehandleravtale=1.0/databehandleravtale.html,vilkar=1.0/vilkar.html', 'versjonene og adressene');
+               'databehandleravtale=1.1/databehandleravtale.html,vilkar=1.1/vilkar.html', 'versjonene og adressene');
 
 select id as u from faktura.registrer_bruker('uid-avtaler', 'avtaler@test.no') \gset
 select set_config('app.bruker_id', :'u', false);
@@ -49,16 +49,16 @@ select test.er(faktura.avtaler_godtatt(:'org'), false, 'avtaler_godtatt uten god
 
 -- Fakturereren kan ikke godta på vegne av organisasjonen, og ser ikke godkjenningene.
 select set_config('app.bruker_id', :'u_fakt', false);
-select test.feiler(format($$select faktura.godta_avtaler(%L, '1.0', '1.0')$$, :'org'), 'FA403');
+select test.feiler(format($$select faktura.godta_avtaler(%L, '1.1', '1.1')$$, :'org'), 'FA403');
 select test.er((select avtaler_godtatt from faktura.mine_organisasjoner where id = :'org'), false, 'fakturereren ser at det ikke er godtatt');
 
 -- Eieren må godta versjonene som gjelder.
 select set_config('app.bruker_id', :'u', false);
-select test.feiler(format($$select faktura.godta_avtaler(%L, '0.9', '1.0')$$, :'org'), 'FA409');
-select test.feiler(format($$select faktura.godta_avtaler(%L, '1.0', null)$$, :'org'), 'FA409');
-select (faktura.godta_avtaler(:'org', '1.0', '1.0')).id as g \gset
+select test.feiler(format($$select faktura.godta_avtaler(%L, '1.0', '1.1')$$, :'org'), 'FA409');
+select test.feiler(format($$select faktura.godta_avtaler(%L, '1.1', null)$$, :'org'), 'FA409');
+select (faktura.godta_avtaler(:'org', '1.1', '1.1')).id as g \gset
 select test.er((select vilkar_versjon || '|' || databehandleravtale_versjon || '|' || (godtatt_av = :'u')
-                  from faktura.avtalegodkjenninger where id = :'g'), '1.0|1.0|true', 'versjonene og hvem som godtok');
+                  from faktura.avtalegodkjenninger where id = :'g'), '1.1|1.1|true', 'versjonene og hvem som godtok');
 select test.er((select avtaler_godtatt from faktura.mine_organisasjoner where id = :'org'), true, 'godtatt');
 select test.er((select count(*)::int from faktura.revisjonslogg where org_id = :'org' and tabell = 'avtalegodkjenninger'), 1, 'godkjenningen i revisjonsloggen');
 
@@ -69,27 +69,27 @@ select test.er((select count(*)::int from faktura.avtalegodkjenninger), 0, 'fakt
 -- Godkjenningene kan ikke endres eller slettes av appen.
 select test.feiler(format($$update faktura.avtalegodkjenninger set vilkar_versjon = '9' where id = %L$$, :'g'), '42501');
 select test.feiler(format($$delete from faktura.avtalegodkjenninger where id = %L$$, :'g'), '42501');
-select test.feiler($$insert into faktura.avtalegodkjenninger (org_id, vilkar_versjon, databehandleravtale_versjon) values (gen_random_uuid(), '1.0', '1.0')$$, '42501');
+select test.feiler($$insert into faktura.avtalegodkjenninger (org_id, vilkar_versjon, databehandleravtale_versjon) values (gen_random_uuid(), '1.1', '1.1')$$, '42501');
 select test.feiler($$update faktura.avtaler set versjon = '0.1'$$, '42501');
 
 -- Administratoren ser dem og kan også godta.
 select set_config('app.bruker_id', :'u_admin', false);
 select test.er((select count(*)::int from faktura.avtalegodkjenninger where org_id = :'org'), 1, 'administratoren ser godkjenningen');
-select faktura.godta_avtaler(:'org', '1.0', '1.0');
+select faktura.godta_avtaler(:'org', '1.1', '1.1');
 
 -- En ny versjon av databehandleravtalen må godtas på nytt.
 \c :migrator
-update faktura.avtaler set versjon = '1.1' where type = 'databehandleravtale';
+update faktura.avtaler set versjon = '1.2' where type = 'databehandleravtale';
 \c :api
 select set_config('app.bruker_id', :'u', false);
 select test.er((select avtaler_godtatt from faktura.mine_organisasjoner where id = :'org'), false, 'ny versjon er ikke godtatt');
-select test.feiler(format($$select faktura.godta_avtaler(%L, '1.0', '1.0')$$, :'org'), 'FA409');
-select faktura.godta_avtaler(:'org', '1.0', '1.1');
+select test.feiler(format($$select faktura.godta_avtaler(%L, '1.1', '1.1')$$, :'org'), 'FA409');
+select faktura.godta_avtaler(:'org', '1.1', '1.2');
 select test.er((select avtaler_godtatt from faktura.mine_organisasjoner where id = :'org'), true, 'den nye versjonen er godtatt');
 select test.er((select string_agg(databehandleravtale_versjon, ',' order by godtatt_at, databehandleravtale_versjon)
-                  from faktura.avtalegodkjenninger where org_id = :'org'), '1.0,1.0,1.1', 'alle godkjenningene er tatt vare på');
+                  from faktura.avtalegodkjenninger where org_id = :'org'), '1.1,1.1,1.2', 'alle godkjenningene er tatt vare på');
 
 \c :migrator
-update faktura.avtaler set versjon = '1.0' where type = 'databehandleravtale';
+update faktura.avtaler set versjon = '1.1' where type = 'databehandleravtale';
 drop schema test cascade;
 \echo '  ok'

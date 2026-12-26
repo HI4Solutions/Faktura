@@ -60,7 +60,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bruksvilkår og databehandleravtale"
     return { status: r.status, data: (await r.json().catch(() => null)) as any };
   };
   const meg = async (org: string, hvem = eier) => (await kall("GET", "/api/meg", undefined, hvem)).data.organisasjoner.find((o: any) => o.id === org);
-  const gjeldende = { vilkar: "1.0", databehandleravtale: "1.0" };
+  const gjeldende = { vilkar: "1.1", databehandleravtale: "1.1" };
 
   beforeAll(async () => {
     // Kontoene finnes (og er godkjent, som testbrukere) før organisasjonene opprettes.
@@ -72,9 +72,9 @@ describe.skipIf(!process.env.DATABASE_URL)("bruksvilkår og databehandleravtale"
     const r = await kall("GET", "/api/offentlig/avtaler", undefined, "");
     expect(r.status).toBe(200);
     expect(r.data).toEqual({
-      vilkar: { type: "vilkar", navn: "Bruksvilkår", versjon: "1.0", oppdatert: "2026-10-16", url: "https://adminkonsoll.no/vilkar.html" },
+      vilkar: { type: "vilkar", navn: "Bruksvilkår", versjon: "1.1", oppdatert: "2026-12-26", url: "https://adminkonsoll.no/vilkar.html" },
       databehandleravtale: {
-        type: "databehandleravtale", navn: "Databehandleravtale", versjon: "1.0", oppdatert: "2026-10-16", url: "https://adminkonsoll.no/databehandleravtale.html",
+        type: "databehandleravtale", navn: "Databehandleravtale", versjon: "1.1", oppdatert: "2026-12-26", url: "https://adminkonsoll.no/databehandleravtale.html",
       },
     });
   });
@@ -94,17 +94,17 @@ describe.skipIf(!process.env.DATABASE_URL)("bruksvilkår og databehandleravtale"
     const a = (await kall("GET", `/api/org/${r.data.id}/avtaler`)).data;
     expect(a.godtatt).toBe(true);
     expect(a.godkjenninger).toHaveLength(1);
-    expect(a.godkjenninger[0]).toMatchObject({ vilkar_versjon: "1.0", databehandleravtale_versjon: "1.0", godtatt_av_navn: "Eva Eier", godtatt_av_epost: "avtaler-eier@server.test" });
+    expect(a.godkjenninger[0]).toMatchObject({ vilkar_versjon: "1.1", databehandleravtale_versjon: "1.1", godtatt_av_navn: "Eva Eier", godtatt_av_epost: "avtaler-eier@server.test" });
     expect(a.gjeldende.vilkar.url).toBe("https://adminkonsoll.no/vilkar.html");
   });
 
   it("feil versjon gir 409, og organisasjonen opprettes ikke", async () => {
     const for_ = (await kall("GET", "/api/meg")).data.organisasjoner.length;
-    const r = await kall("POST", "/api/organisasjoner", { navn: "Avtaler Gammel AS", orgnr: "315000173", avtaler: { vilkar: "0.9", databehandleravtale: "1.0" } });
+    const r = await kall("POST", "/api/organisasjoner", { navn: "Avtaler Gammel AS", orgnr: "315000173", avtaler: { vilkar: "1.0", databehandleravtale: "1.1" } });
     expect(r.status).toBe(409);
     expect(r.data.error).toContain("Last den inn på nytt");
     expect((await kall("GET", "/api/meg")).data.organisasjoner).toHaveLength(for_);
-    expect((await kall("POST", "/api/organisasjoner", { navn: "X", avtaler: { vilkar: "1.0" } })).status).toBe(400);
+    expect((await kall("POST", "/api/organisasjoner", { navn: "X", avtaler: { vilkar: "1.1" } })).status).toBe(400);
   });
 
   it("uten versjonene må eier eller administrator godta etterpå", async () => {
@@ -118,11 +118,11 @@ describe.skipIf(!process.env.DATABASE_URL)("bruksvilkår og databehandleravtale"
     expect((await kall("POST", `/api/org/${org}/avtaler`, gjeldende, fakt)).status).toBe(403);
     expect((await kall("GET", `/api/org/${org}/avtaler`, undefined, fakt)).data.godkjenninger).toEqual([]);
 
-    expect((await kall("POST", `/api/org/${org}/avtaler`, { vilkar: "1.0", databehandleravtale: "2.0" })).status).toBe(409);
-    expect((await kall("POST", `/api/org/${org}/avtaler`, { vilkar: "1.0", databehandleravtale: "1.0", annet: 1 })).status).toBe(400);
+    expect((await kall("POST", `/api/org/${org}/avtaler`, { vilkar: "1.1", databehandleravtale: "2.0" })).status).toBe(409);
+    expect((await kall("POST", `/api/org/${org}/avtaler`, { vilkar: "1.1", databehandleravtale: "1.1", annet: 1 })).status).toBe(400);
     const g = await kall("POST", `/api/org/${org}/avtaler`, gjeldende);
     expect(g.status).toBe(201);
-    expect(g.data).toMatchObject({ org_id: org, vilkar_versjon: "1.0", databehandleravtale_versjon: "1.0" });
+    expect(g.data).toMatchObject({ org_id: org, vilkar_versjon: "1.1", databehandleravtale_versjon: "1.1" });
     expect((await meg(org)).avtaler_godtatt).toBe(true);
     expect((await meg(org, fakt)).avtaler_godtatt).toBe(true);
   });

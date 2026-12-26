@@ -222,7 +222,7 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
       maks_belop_mnd: null,
     });
     expect((await kall("GET", `/api/org/${o.id}/verifisering`, olga)).data).toMatchObject({ verifisering: "verifisert", verifisert_metode: "kontogodkjenning" });
-    expect((await kall("POST", `/api/org/${o.id}/avtaler`, olga, { vilkar: "1.0", databehandleravtale: "1.0" })).status).toBe(201);
+    expect((await kall("POST", `/api/org/${o.id}/avtaler`, olga, { vilkar: "1.1", databehandleravtale: "1.1" })).status).toBe(201);
     expect((await kall("GET", "/api/meg", olga)).data.organisasjoner[0]).toMatchObject({ id: o.id, avtaler_godtatt: true });
     // Plattformadministratoren ser hvordan den ble verifisert, og hvem den ble laget for.
     expect((await kall("GET", "/api/admin/organisasjoner", admin)).data.find((x: any) => x.id === o.id)).toMatchObject({
