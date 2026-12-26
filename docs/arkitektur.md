@@ -841,9 +841,11 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   `avtaler`), og hver godkjenning lagres med versjonene, hvem og når (`godta_avtaler`; bare eier og
   administrator, og bare versjonene som gjelder). `mine_organisasjoner.avtaler_godtatt` sier om
   versjonene som gjelder nå, er godtatt. Er de ikke det (organisasjoner fra før, eller en ny
-  versjon), må eier eller administrator godta dem før appen åpnes; de andre ser en melding på
-  oversikten. Godkjenningene står under Innstillinger → Organisasjon → Avtaler
-  (`0122_avtaler.sql`, `server/src/avtaler.ts`, `web/src/avtaler.tsx`)
+  versjon), må eier eller administrator godta dem før appen åpnes (siden sier fra når det er nye
+  versjoner av noe organisasjonen har godtatt før); de andre ser en melding på oversikten.
+  Godkjenningene står under Innstillinger → Organisasjon → Avtaler. Versjon 1.1 gjelder fra
+  26.12.2026 (`0122_avtaler.sql`, `0136_avtaler_1_1.sql`, `server/src/avtaler.ts`,
+  `web/src/avtaler.tsx`)
 - `slettede_organisasjoner` og `organisasjoner.slettet_at`: sletting av organisasjoner. Eieren
   (Innstillinger → Organisasjon) eller plattformadministratoren (detaljene under Plattform → Organisasjoner)
   sletter, alltid med en grunn, og bekrefter med navnet; eieren må ha totrinnsinnlogging. Uten

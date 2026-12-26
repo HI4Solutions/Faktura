@@ -30,7 +30,7 @@ select id as u_k from faktura.registrer_bruker('uid-innsyn-kari', 'innsyn-kari@t
 select id as u_p from faktura.registrer_bruker('uid-innsyn-per', 'innsyn-per@test.no', 'Per Annen') \gset
 select set_config('app.bruker_id', :'u_k', false);
 select id as org from faktura.opprett_organisasjon('Innsyn AS', '315000009') \gset
-select faktura.godta_avtaler(:'org', '1.0', '1.0');
+select faktura.godta_avtaler(:'org', '1.1', '1.1');
 -- Per inviterer Kari til sin organisasjon; invitasjonen er ikke tatt imot.
 select set_config('app.bruker_id', :'u_p', false);
 select id as org_p from faktura.opprett_organisasjon('Per Annen AS', '315000017') \gset
@@ -51,7 +51,7 @@ select test.er((:'d'::jsonb #>> '{konto,epost}'), 'innsyn-kari@test.no', 'e-post
 select test.er((:'d'::jsonb #>> '{konto,navn}'), 'Kari Innsyn', 'navnet');
 select test.er((select string_agg(x ->> 'navn' || ':' || (x ->> 'rolle'), ',') from jsonb_array_elements(:'d'::jsonb -> 'organisasjoner') x),
                'Innsyn AS:eier', 'bare hennes organisasjon, med rollen');
-select test.er((:'d'::jsonb #>> '{avtaler_godtatt,0,databehandleravtale}'), '1.0', 'avtalene hun godtok');
+select test.er((:'d'::jsonb #>> '{avtaler_godtatt,0,databehandleravtale}'), '1.1', 'avtalene hun godtok');
 select test.er((:'d'::jsonb #>> '{passkeys,0,navn}'), 'Karis telefon', 'passkeyen');
 select test.er((:'d'::jsonb #>> '{push_varsler,enheter,0,enhet}'), 'iPhone', 'enheten med push-varsler');
 select test.er((:'d'::jsonb #>> '{google_disk,google_epost}'), 'kari@gmail.test', 'Google Disk-koblingen');

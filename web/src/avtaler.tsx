@@ -59,6 +59,20 @@ export function GodtaAvtaler({ org }: { org: MinOrg }) {
   const { avtaler, feil: lastefeil } = useAvtaler();
   const [godtatt, settGodtatt] = useState(false);
   const { opptatt, feil, kjor } = useHandling();
+  // Har organisasjonen godtatt en eldre versjon, er det de nye versjonene som skal godtas.
+  const [tidligere, settTidligere] = useState(false);
+  useEffect(() => {
+    let aktiv = true;
+    hent<{ godkjenninger: unknown[] }>(`/org/${org.id}/avtaler`).then(
+      (a) => aktiv && settTidligere(a.godkjenninger.length > 0),
+      () => {
+        /* uten svaret vises teksten for en ny organisasjon */
+      },
+    );
+    return () => {
+      aktiv = false;
+    };
+  }, [org.id]);
 
   async function godta(ev: FormEvent) {
     ev.preventDefault();
@@ -72,9 +86,10 @@ export function GodtaAvtaler({ org }: { org: MinOrg }) {
       <form className="kort godta-avtaler" onSubmit={godta}>
         <h1>Bruksvilkår og databehandleravtale</h1>
         <p>
-          Før {org.navn} tar i bruk Admin Konsoll, må en eier eller administrator godta bruksvilkårene og
-          databehandleravtalen. Databehandleravtalen gjelder personopplysningene organisasjonen legger inn, for eksempel om
-          ansatte og kunder.
+          {tidligere
+            ? `Bruksvilkårene og databehandleravtalen er oppdatert siden ${org.navn} godtok dem. En eier eller administrator må godta de nye versjonene før organisasjonen brukes videre.`
+            : `Før ${org.navn} tar i bruk Admin Konsoll, må en eier eller administrator godta bruksvilkårene og databehandleravtalen.`}{" "}
+          Databehandleravtalen gjelder personopplysningene organisasjonen legger inn, for eksempel om ansatte og kunder.
         </p>
         {avtaler ? (
           <>

@@ -119,6 +119,9 @@ med. Logoen i appen står også som her i lyst utseende (`docs/merkevare/README.
 ## Fylt inn og bekreftet
 
 - **Forretningsadressen**: Olasrudveien 23, 1284 Oslo, i alle sidene.
+- **Versjon 1.1** av bruksvilkårene og databehandleravtalen, datert 26.12.2026 (`0136_avtaler_1_1.sql`):
+  navnet, modulene uten Regnskap, avtaleinngåelsen, mislighold, slettingen og sikkerhetstiltakene.
+  Organisasjonene har godtatt 1.0, så en eier eller administrator godtar 1.1 når organisasjonen åpnes.
 - **Leverandøren** og avtaleparten er MedInnova AS (org.nr. 936 564 046), samme som `LEVERANDOR_ORGNR`
   i `server/src/config.ts`. Navnet skrives «MedInnova AS» i all tekst brukerne ser.
 - **E-postadressen** for henvendelser er `post@adminkonsoll.no` (avsenderen i `config.ts`), og den tar
@@ -135,10 +138,6 @@ med. Logoen i appen står også som her i lyst utseende (`docs/merkevare/README.
 
 ## Må bekreftes
 
-- **Ny versjon av bruksvilkårene og databehandleravtalen**: teksten er endret 26.12.2026 (navnet,
-  modulene uten Regnskap, avtaleinngåelsen, mislighold, slettingen og sikkerhetstiltakene), men
-  versjonen står fortsatt som 1.0, så ingen må godta på nytt ennå. Før endringene publiseres, bør de få
-  versjon 1.1 og datoen i en ny migrering, som under.
 - **Regionen**: bekreft at `GCP_REGION` er `europe-north1` og at `AI_REGION` er tom eller `europe-west3`.
 - **Underleverandørene**: bekreft juridisk enhet og overføringsgrunnlag for Resend og Recommand, at
   domenet hos Resend ligger i EU-regionen, og hvor lenge Resend selv beholder e-post som tas imot.
@@ -218,3 +217,5 @@ testflaten ligger nettstedet på `test.adminkonsoll.no`, med testappen under `/a
    (`docs/arkitektur.md`, sletting av organisasjoner).
 4. Bruksvilkårene og databehandleravtalen godtas når en organisasjon opprettes, og versjonene, hvem og
    når lagres. Organisasjoner fra før må godta dem når de åpner appen.
+5. Brukeren kan laste ned opplysningene om kontoen sin som en fil under Innstillinger → Min konto →
+   Opplysningene mine, også mens kontoen venter på godkjenning (personvernerklæringen § 11).
