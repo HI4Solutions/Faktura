@@ -1,8 +1,9 @@
 // Trekkpålegg fra Skatteetaten i workeren (0127_trekkpaalegg.sql, docs/trekkpaalegg.md). Med
 // systembrukeren organisasjonen har gitt systemet i Altinn (ressursen «Informasjon om
 // trekkpålegg») og scopet skatteetaten:trekkpaalegg hentes siste versjon av alle påleggene der
-// organisasjonen er trekkpliktig: hver morgen fra kl. 06, med en gang tilgangen er gitt, og når
-// appen ber om det («Hent nå»). Før Skatteetaten har lagt inn pålegg, er svaret en tom liste.
+// organisasjonen er trekkpliktig: den 1., 10. og 20. i måneden fra kl. 06, med en gang tilgangen
+// er gitt, og når appen ber om det («Hent nå»). Før Skatteetaten har lagt inn pålegg, er svaret
+// en tom liste.
 //
 // Hvert pålegg lagres med siste versjon; et pålegg som alt er lagret med samme eller en nyere
 // versjon (sekvensnummeret), endres ikke. Skyldneren (fødselsnummeret) kobles til den ansatte med
@@ -304,23 +305,33 @@ export async function hentTrekkpaalegg(org: string): Promise<{ antall: number; n
 }
 
 // Hvert minutt (hjerteslaget): organisasjonene med ressursen og Lønn som ikke er hentet ennå
-// (tilgangen er nettopp gitt), og hver morgen fra kl. 06 de andre. De merkes først, så de ikke
-// legges i kø hvert minutt mens de hentes.
-export async function planleggTrekkpaalegg(): Promise<number> {
+// (tilgangen er nettopp gitt), og den 1., 10. og 20. i måneden fra kl. 06 de andre (de samme
+// dagene som endringene i skattekortene): de som ikke er forsøkt siden den siste av dem kl. 06,
+// norsk tid (blir en dag hoppet over, tas de senere). De merkes først, så de ikke legges i kø
+// hvert minutt mens de hentes. naa: tidspunktet (i testene et annet).
+export async function planleggTrekkpaalegg(naa = new Date()): Promise<number> {
   if (!config.trekkpaalegg) return 0;
   const rader = await somSystem((db) =>
     alle<{ org_id: string }>(
       db,
-      `insert into faktura.trekkpaalegg_henting (org_id, forsokt)
-       select t.org_id, now() from faktura.skattekort_tilgang t
+      // s: klokka i Norge seks timer tilbake, så dagen begynner kl. 06; fra: siste hentedag kl. 06.
+      `with n as (select ($2::timestamptz at time zone 'Europe/Oslo') - interval '6 hours' as s),
+            grense as (
+              select (date_trunc('month', s)
+                      + case when extract(day from s) >= 20 then interval '19 days'
+                             when extract(day from s) >= 10 then interval '9 days'
+                             else interval '0 days' end
+                      + interval '6 hours') at time zone 'Europe/Oslo' as fra
+                from n)
+       insert into faktura.trekkpaalegg_henting (org_id, forsokt)
+       select t.org_id, $2::timestamptz from faktura.skattekort_tilgang t
+         cross join grense g
          left join faktura.trekkpaalegg_henting h on h.org_id = t.org_id
         where t.status = 'godkjent' and $1 = any(t.pakker) and faktura.har_funksjon(t.org_id, 'lonn')
-          and (h.forsokt is null
-               or ((now() at time zone 'Europe/Oslo')::time >= time '06:00'
-                   and h.forsokt < ((now() at time zone 'Europe/Oslo')::date + time '06:00') at time zone 'Europe/Oslo'))
-       on conflict (org_id) do update set forsokt = now()
+          and (h.forsokt is null or h.forsokt < g.fra)
+       on conflict (org_id) do update set forsokt = excluded.forsokt
        returning org_id`,
-      [TREKKPAALEGG_RESSURS],
+      [TREKKPAALEGG_RESSURS, naa],
     ),
   );
   for (const r of rader) await leggIKo({ type: "trekkpaalegg-hent", org_id: r.org_id });

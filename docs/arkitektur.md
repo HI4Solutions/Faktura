@@ -1114,7 +1114,7 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   systembrukeren i Altinn (tilgangspakken «Krav, betalinger og utlegg», rettighetspakken
   `regnskapssystem`) og hvert sitt Maskinporten-token (`skatteetaten:kravogbetalinger` og
   `skatteetaten:frister`). Hjerteslaget legger organisasjonene med tilgangspakken og Regnskap i kø
-  når de ikke er hentet ennå og hver morgen fra kl. 06 (`skatteetaten_krav.forsokt`); «Hent nå» høyst
+  når de ikke er hentet ennå og hver mandag fra kl. 06 (`skatteetaten_krav.forsokt`); «Hent nå» høyst
   én gang i minuttet. Svarene tolkes og lagres for seg (krav og frister, med feilen fra siste
   forsøk); ingen krav eller frister (KB-007, KB-009, FRI-007) er et tomt svar. Fanen
   «Skatteetaten» under Regnskap, «Til oppfølging» på Oversikt, og rapportene
@@ -1128,10 +1128,11 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   alle påleggene) med systembrukeren i Altinn og scopet `skatteetaten:trekkpaalegg`. Altinn får
   ressursen «Informasjon om trekkpålegg» som enkeltrettighet (`rights` og `requiredRights`;
   `tilAltinn` i `server/src/altinn.ts`), ved siden av tilgangspakkene. Hjerteslaget legger
-  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå og hver morgen fra kl. 06
-  (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon; skyldneren kobles til
-  den ansatte med fødselsnummeret (bare fødselsdatoen lagres), og `faktura.koble_trekkpaalegg`
-  lager det faste trekket (`lonnstrekk.paalegg_id`, uten beløp og prosent). Lønnskjøringen trekker
+  organisasjonene med ressursen og Lønn i kø når de ikke er hentet ennå og den 1., 10. og 20. i
+  måneden fra kl. 06 (`trekkpaalegg_henting.forsokt`). Hvert pålegg lagres med siste versjon;
+  skyldneren kobles til den ansatte med fødselsnummeret (bare fødselsdatoen lagres), og
+  `faktura.koble_trekkpaalegg` lager det faste trekket (`lonnstrekk.paalegg_id`, uten beløp og
+  prosent). Lønnskjøringen trekker
   perioden som gjelder på utbetalingsdatoen (`gjeldendePeriode` og `paaleggstrekk` i
   `server/src/lonnstrekk.ts`): prosenten ved hver utbetaling, beløpet én gang i måneden. Fanen
   «Trekkpålegg» under Lønn, varseltypen `trekkpaalegg` og rapporten `lonn.trekkpaalegg`. Av til
