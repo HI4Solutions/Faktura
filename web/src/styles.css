@@ -2404,6 +2404,69 @@ table.bemanning { width: max-content; min-width: 100%; border-collapse: separate
   dialog, dialog.assistent { margin: 0; top: 100lvh; bottom: auto; translate: 0 -100%; }
 }
 
+/* --------------------------------------------------------------------------
+   iPhone Duo, den ytre skjermen (sammenbrettet): iOS legger Dynamic Island, statuslinjen og
+   fanelinjene til appene i en kolonne til høyre (Apples «Designing for iPhone Duo»). Åpnet fra
+   hjemskjermen står hovedmenyen der, loddrett under klokken (docken), i stedet for bunnmenyen.
+   Skriptet øverst i index.html setter data-dock på <html> når vinduet er slik; begge menyene
+   lages av de samme dataene (hovedmeny.tsx), og CSS velger hvilken som vises. Kolonnen har
+   fargen til stripa bak statuslinjen på andre iPhoner (#statuslinje), så klokken synes (hvit med
+   «black-translucent»). Det som står fast, holder seg til venstre for den. Ikke prøvd på en ekte
+   iPhone Duo ennå: holder iOS nettapper utenfor kolonnen, blir siden for smal, og bunnmenyen
+   står som før. Testet i Chromium: web/test/dokk.test.mjs.
+   -------------------------------------------------------------------------- */
+:root { --dock-width: max(84px, env(safe-area-inset-right)); }
+.side-dock {
+  position: fixed; top: 0; bottom: 0; right: 0; z-index: 30; width: var(--dock-width);
+  flex-direction: column; align-items: center; justify-content: center;
+  padding-top: max(26dvh, calc(env(safe-area-inset-top) + .75rem));
+  padding-bottom: max(.75rem, calc(env(safe-area-inset-bottom) + .5rem));
+  background: var(--meny-bg);
+}
+/* Fanene i en pille som ruller når de er for mange (hovedmeny.tsx ruller fram den man er på). */
+.side-dock ul {
+  display: flex; flex-direction: column; gap: 4px; max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none; margin: 0; padding: 6px; list-style: none;
+  border-radius: 28px; border: 1px solid var(--kant); background: var(--flate);
+}
+.dock-item {
+  position: relative; display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; padding: 0;
+  border: 0; border-radius: 18px; background: none; box-shadow: none; color: var(--dempet); font: inherit; text-decoration: none;
+  transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .dock-item:not(.aktiv):hover, button.dock-item:not(.aktiv):hover:not(:disabled) { color: var(--tekst); background: var(--flate-2); text-decoration: none; }
+}
+/* Ny faktura (plussen) er tonet; fanen man er på, er fylt med aksentfargen. */
+.dock-item.ny { color: var(--aksent); background: var(--aksent-lys); }
+.dock-item.aktiv { color: var(--aksent-tekst); background: var(--aksent); }
+.dock-item.aktiv svg { stroke-width: 2.2; }
+.side-dock .ulest-tall { position: absolute; top: -6px; left: calc(100% - 9px); box-shadow: 0 0 0 2px var(--flate); }
+@media screen {
+  .side-dock { display: none; }
+  html[data-dock] .side-dock { display: flex; }
+  html[data-dock] .bunnmeny { display: none; }
+  html[data-dock] body:has(.side-dock) { padding-right: var(--dock-width); }
+  /* Docken dekker den høyre kanten (det trygge området der), og det er ingen bunnmeny å stå over. */
+  html[data-dock] body:has(.side-dock) .mobiltopp { right: var(--dock-width); padding-right: 14px; }
+  html[data-dock] body:has(.side-dock) .innhold { padding-right: 16px; padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+  html[data-dock] body.med-assistent:has(.side-dock) .innhold { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  html[data-dock] body:has(.side-dock) .bannere {
+    left: calc(50% - var(--dock-width) / 2); width: min(520px, calc(100vw - var(--dock-width) - 24px));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  html[data-dock] body:has(.side-dock) .assistent-knapp { right: calc(var(--dock-width) + 14px); bottom: calc(16px + env(safe-area-inset-bottom)); }
+  html[data-dock] body:has(.side-dock) dialog:modal { right: var(--dock-width); max-width: calc(100% - var(--dock-width)); }
+}
+/* Installert app: fra toppen med 100lvh, som det andre nederst (se «Installert app» over). */
+@media screen and (display-mode: standalone) {
+  html[data-dock] body:has(.side-dock) .bannere,
+  html[data-dock] body:has(.side-dock) .assistent-knapp { bottom: auto; top: calc(100lvh - 16px - env(safe-area-inset-bottom)); }
+}
+@media print {
+  .side-dock { display: none; }
+}
+
 /* Sletting av organisasjoner: en fylt rød knapp, og en tydelig ramme rundt der man sletter. */
 button.fare-fylt { background: var(--fare); color: #fff; border-color: var(--fare); }
 button.fare-fylt:hover:not(:disabled) { background: color-mix(in srgb, var(--fare) 88%, #000); border-color: color-mix(in srgb, var(--fare) 88%, #000); }

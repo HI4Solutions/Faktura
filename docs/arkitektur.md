@@ -794,6 +794,27 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   tallet på nye beskjeder står på raden mens den er lukket. Arket er så høyt som innholdet, men
   like høyt hele tiden mens man søker, så søkefeltet står over tastaturet. Det lukkes med
   krysset, Escape, et trykk utenfor, når man velger en side, eller ved å dra det ned.
+- På den ytre skjermen på iPhone Duo (sammenbrettet) legger iOS Dynamic Island, statuslinjen og
+  fanelinjene til appene i en kolonne til høyre (Apples «Designing for iPhone Duo»). Åpnet fra
+  hjemskjermen står hovedmenyen der som en dock, loddrett under klokken, i stedet for bunnmenyen
+  (`web/src/hovedmeny.tsx`, «iPhone Duo» i `styles.css`). Ingen API sier hvilken skjerm det er, og
+  brukeragenten brukes ikke, så vinduet avgjør: et skript rett etter viewport-taggen i
+  `web/index.html` setter `data-dock` på `<html>` før siden tegnes og ved hver resize, når appen er
+  åpnet fra hjemskjermen, skjermen står, det er plass til en side på 320–560 px ved siden av en
+  kolonne på 84 px, og enten bare høyre side er utenfor det trygge området eller vinduet er bredt
+  (bredde/høyde minst 0,66; vanlige iPhoner er under 0,6, den ytre skjermen omtrent 0,69). I Safari
+  har Safari kolonnen selv (siden får 382 av 466 punkter), og der står bunnmenyen som før. Begge
+  menyene lages av de samme dataene, og CSS velger hvilken som vises. Docken har bare ikonene
+  (navnet er skjult tekst og `title`), fanen man er på er fylt med aksentfargen, og er fanene for
+  mange, ruller lista, og fanen man er på rulles fram i den (med `scrollTop`, ikke
+  `scrollIntoView`, så siden står stille). Kolonnen har fargen til stripa bak statuslinjen, så
+  klokken synes; toppfeltet, innholdet, bannerne, AI-knappen og arkene holder seg til venstre for
+  den, og den skrives ikke ut. Testet i Chromium med Playwright (`web/test/dokk.test.mjs`,
+  `npm test` i `web/` og i CI): docken på 466 × 678 med det trygge området 84 px fra høyre
+  (`Emulation.setSafeAreaInsetsOverride`) og `navigator.standalone`, og bunnmenyen i Safari
+  (382 × 618), liggende, på den indre skjermen (669 × 902), på iPhone 17 Pro (402 × 812) og med to
+  vinduer side om side (385 × 609). Ikke prøvd på en ekte iPhone Duo ennå: holder iOS nettapper
+  utenfor kolonnen, blir siden for smal, og bunnmenyen står som før.
 - Arkene nederst på skjermen på mobil (menyarket, dialogene og AI-assistenten) kan dras ned for å
   lukkes, som grepet øverst viser (`web/src/draNed.ts`): arket følger fingeren og bakgrunnen
   blekner (`--dra`), og slippes det en tredel ned (høyst 150 px) eller med fart nedover, glir det

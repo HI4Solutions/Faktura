@@ -45,12 +45,13 @@ import { TemaBryter } from "./TemaBryter";
 import { installer } from "./pwa";
 import { Assistent } from "./assistent";
 import { iFakturadelen } from "./fakturameny";
+import { Hovedmeny } from "./hovedmeny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
 import { Menyark, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
 import {
   IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonDrift, IkonEkstraTimer, IkonEpost, IkonFaktura, IkonFerie,
-  IkonFravaer, IkonHoyre, IkonInnstillinger, IkonInstaller, IkonKalender, IkonKlokke, IkonKontoplan, IkonKunder, IkonLedigeVakter, IkonLoggUt, IkonLonn, IkonMeny, IkonMineVakter, IkonMva,
-  IkonNokkel, IkonOversikt, IkonPeriodisering, IkonPerson, IkonPluss, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
+  IkonFravaer, IkonHoyre, IkonInnstillinger, IkonInstaller, IkonKalender, IkonKlokke, IkonKontoplan, IkonKunder, IkonLedigeVakter, IkonLoggUt, IkonLonn, IkonMineVakter, IkonMva,
+  IkonNokkel, IkonOversikt, IkonPeriodisering, IkonPerson, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
   IkonTimebank, IkonUtgift, IkonVelg, IkonVenstre,
 } from "./ikoner";
 
@@ -355,16 +356,6 @@ function Ramme() {
       )
         .map(([navn, punkter]): [string, AnsattPunkt[]] => [navn, punkter.filter((x): x is AnsattPunkt => !!x)])
         .filter(([, punkter]) => punkter.length > 0);
-  const ansattLenke = (x: AnsattPunkt, bunn = false) => {
-    const aktiv = bunn ? (x.bunnAktiv ?? x.aktiv) : x.aktiv;
-    return (
-      <Link key={x.til} to={x.til} className={aktiv ? "active" : undefined} aria-current={aktiv ? "page" : undefined}>
-        <x.Ikon storrelse={bunn ? 22 : undefined} />
-        {bunn ? <span>{x.kort ?? x.tekst}</span> : x.tekst}
-        {!bunn && <UlesteTall n={x.teller ?? 0} />}
-      </Link>
-    );
-  };
   // Regnskapet: fanene på Regnskap som sider, i grupper (Regnskap.tsx; uten fane i adressen er det
   // bilagene).
   const regnskapFane = sted.pathname === "/regnskap" ? (her.get("fane") ?? "bilag") : null;
@@ -647,71 +638,20 @@ function Ramme() {
         </div>
       </header>
       {/* Bunnmenyen på mobil står fast: Oversikt, snarveiene og «Meny» (meny.tsx). Modulen man er
-          i, viser sidene sine i et ark; en annen modul åpner siden man sist var på i den. */}
-      <nav className="bunnmeny" aria-label="Hovedmeny">
-        {org && (
-          <NavLink to="/" end>
-            <IkonOversikt storrelse={22} />
-            <span>{forside}</span>
-          </NavLink>
-        )}
-        {ansatt && ansattGrupper.flatMap(([, punkter]) => punkter.filter((x) => x.bunn)).map((x) => ansattLenke(x, true))}
-        {snarvei.map((s) => {
-          if (s.type === "ny-faktura")
-            return (
-              <NavLink key="ny-faktura" to="/fakturaer/ny" className="ny" aria-label="Ny faktura">
-                <span className="pluss">
-                  <IkonPluss storrelse={24} />
-                </span>
-              </NavLink>
-            );
-          const x = s.type === "side" ? { id: s.punkt.til, ...s.punkt, navn: s.punkt.kort ?? s.punkt.tekst, teller: s.punkt.teller ?? 0 } : { ...s.modul, teller: nye(s.modul) };
-          const innhold = (
-            <>
-              <span className="bunn-ikon">
-                <x.Ikon storrelse={22} />
-                <UlesteTall n={x.teller} />
-              </span>
-              <span>{x.navn}</span>
-            </>
-          );
-          if (s.type === "modul" && s.modul.aktiv && s.modul.punkter.length > 1)
-            return (
-              <button
-                key={x.id}
-                type="button"
-                className="active"
-                aria-current="true"
-                aria-haspopup="dialog"
-                aria-expanded={ark === s.modul.id}
-                aria-controls="mobilmeny"
-                onClick={() => settArk(s.modul.id)}
-              >
-                {innhold}
-              </button>
-            );
-          return (
-            <Link key={x.id} to={s.type === "modul" ? modulSide(s.modul) : s.punkt.til} className={x.aktiv ? "active" : undefined} aria-current={x.aktiv ? "page" : undefined}>
-              {innhold}
-            </Link>
-          );
-        })}
-        <button
-          type="button"
-          className={ark === "meny" || !iBunnmenyen ? "aktiv" : undefined}
-          aria-haspopup="dialog"
-          aria-expanded={ark === "meny"}
-          aria-controls="mobilmeny"
-          aria-label={prikkPaaMeny ? (nyInnboks ? `Meny (${nyeBeskjeder + nyInnboks} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
-          onClick={() => settArk("meny")}
-        >
-          <span className="bunn-ikon">
-            <IkonMeny storrelse={22} />
-            {prikkPaaMeny && <span className="ulest-prikk" />}
-          </span>
-          <span>Meny</span>
-        </button>
-      </nav>
+          i, viser sidene sine i et ark; en annen modul åpner siden man sist var på i den. På den ytre
+          skjermen på iPhone Duo står de samme fanene i docken til høyre (hovedmeny.tsx). */}
+      <Hovedmeny
+        forside={org ? forside : undefined}
+        ansatt={ansattGrupper
+          .flatMap(([, punkter]) => punkter.filter((x) => x.bunn))
+          .map((x) => ({ til: x.til, Ikon: x.Ikon, navn: x.kort ?? x.tekst, aktiv: x.bunnAktiv ?? x.aktiv }))}
+        snarvei={snarvei}
+        modulSide={modulSide}
+        ark={ark}
+        visArk={settArk}
+        menyAktiv={ark === "meny" || !iBunnmenyen}
+        menyNye={prikkPaaMeny ? (nyInnboks ? `Meny (${nyeBeskjeder + nyInnboks} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
+      />
       <Menyark
         ark={ark}
         lukk={() => settArk(null)}
