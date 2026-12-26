@@ -326,7 +326,8 @@ export async function gjenta() {
     logg("ERROR", "EHF-oppslag feilet", { feil: (e as Error).message });
   }
 
-  // Skattekort fra Skatteetaten: endringene siden i går (og de ansatte som mangler skattekortet for året).
+  // Skattekort fra Skatteetaten den 1., 10. og 20. i måneden: endringene siden sist (og de ansatte
+  // som mangler skattekortet for året).
   try {
     await planleggDagligSkattekort();
   } catch (e) {
@@ -789,9 +790,9 @@ export function lagWorker() {
   // EHF (litt om gangen), sender bursdagsvarslene (fra kl. 08, én gang per bursdag) og sjekker
   // forespørslene om tilgang til skattekort som venter på godkjenning i Altinn, og
   // a-meldingene som venter på tilbakemelding. Krav og frister fra Skatteetaten hentes når tilgangen
-  // er godkjent og hver morgen fra kl. 06 (skatteetatenKrav.ts), det samme for trekkpåleggene
-  // (trekkpaalegg.ts), og årsregnskapene som venter på signering i Altinn, sjekkes
-  // (aarsregnskapInnsending.ts). Mva-innsendinger der innloggingen i
+  // er godkjent og hver mandag fra kl. 06 (skatteetatenKrav.ts), trekkpåleggene når tilgangen er
+  // godkjent og hver morgen fra kl. 06 (trekkpaalegg.ts), og årsregnskapene som venter på
+  // signering i Altinn, sjekkes (aarsregnskapInnsending.ts). Mva-innsendinger der innloggingen i
   // ID-porten ikke ble fullført, avbrytes (mvaInnsending.ts). Lønnsutkastene der noe er endret, regnes ut på nytt,
   // fakturaene og innbetalingene som ikke er bokført, bokføres (salgBokforing.ts), og bankpostene
   // avstemmes (bankAvstemming.ts). Fra kl. 08 den 1. går månedsavslutningen (maanedsavslutning.ts), og

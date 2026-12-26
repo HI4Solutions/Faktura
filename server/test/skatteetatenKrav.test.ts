@@ -355,10 +355,37 @@ describe.skipIf(!process.env.DATABASE_URL)("krav og frister fra Skatteetaten i a
     // Ingen utbetalinger (KB-007) er et tomt svar.
     expect(s.krav.data.utbetalinger).toEqual([]);
     expect(s.frister.data.frister.map((f: any) => f.frist)).toEqual(["2099-05-31", "2099-12-10"]);
-    // Hentet nå: ikke igjen før i morgen tidlig, og «Hent nå» venter et minutt.
+    // Hentet nå: ikke igjen før mandag kl. 06, og «Hent nå» venter et minutt.
     expect(await planleggKravOgFrister()).toBe(0);
     expect((await api("POST", `/api/org/${org}/regnskap/skatteetaten/hent`)).data).toEqual({ ok: true, allerede: true });
     expect(ko).toEqual([]);
+  });
+
+  it("hentes igjen hver mandag fra kl. 06 norsk tid, og en mandag som ble hoppet over, tas igjen senere i uka", async () => {
+    const forrige: Date = (await somSystem((db) => db.query("select forsokt from faktura.skatteetaten_krav where org_id = $1", [org]))).rows[0].forsokt;
+    const forsokt = (t: string | Date) => somSystem((db) => db.query("update faktura.skatteetaten_krav set forsokt = $2 where org_id = $1", [org, t]));
+    // Planlegger ved tidspunktet og gir om denne organisasjonen ble lagt i kø.
+    const planlagt = async (naa: string) => {
+      await planleggKravOgFrister(new Date(naa));
+      const mine = ko.filter((o) => o.type === "skatteetaten-hent" && o.org_id === org).length;
+      ko.length = 0;
+      return mine;
+    };
+    // Vintertid (UTC+1): forsøkt mandag 21.12. kl. 06.30; neste gang mandag 28.12. kl. 06.00 (05.00 UTC).
+    await forsokt("2026-12-21T05:30:00Z");
+    expect(await planlagt("2026-12-27T12:00:00Z")).toBe(0); // søndag
+    expect(await planlagt("2026-12-28T04:59:00Z")).toBe(0); // mandag kl. 05.59
+    expect(await planlagt("2026-12-28T05:00:00Z")).toBe(1); // mandag kl. 06.00
+    expect(await planlagt("2026-12-28T05:01:00Z")).toBe(0); // merket: ikke igjen samme uke
+    expect(await planlagt("2026-12-31T10:00:00Z")).toBe(0);
+    // Hjerteslaget stod mandag: tas onsdag.
+    await forsokt("2026-12-25T10:00:00Z");
+    expect(await planlagt("2026-12-30T10:00:00Z")).toBe(1);
+    // Sommertid (UTC+2) fra 28.3.2027: mandag 29.3. kl. 06.00 er 04.00 UTC.
+    await forsokt("2027-03-22T06:00:00Z");
+    expect(await planlagt("2027-03-29T03:59:00Z")).toBe(0);
+    expect(await planlagt("2027-03-29T04:00:00Z")).toBe(1);
+    await forsokt(forrige);
   });
 
   it("feilene: hver del for seg, de gamle dataene står, og Cloud Tasks prøver igjen når Skatteetaten ikke svarer", async () => {

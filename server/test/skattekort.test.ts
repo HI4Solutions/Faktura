@@ -465,7 +465,7 @@ describe.skipIf(!process.env.DATABASE_URL)("skattekort fra Skatteetaten", () => 
     expect(await ansatt(ansatte.Kari)).toMatchObject({ skattekort: "prosent", skatt_prosent: 40, skattekort_kilde: "manuell" });
   });
 
-  it("daglig: endringene siden sist, og de som mangler skattekortet fra Skatteetaten", async () => {
+  it("den 1., 10. og 20. i måneden: endringene siden sist, og de som mangler skattekortet fra Skatteetaten", async () => {
     const bestillinger: any[] = [];
     let ref = 2000;
     svar["POST skatt.test/api/forskudd/bestillSkattekort"] = (k) => {
@@ -477,7 +477,13 @@ describe.skipIf(!process.env.DATABASE_URL)("skattekort fra Skatteetaten", () => 
         ? // Endringer: Ola har fått frikort; et nummer som ikke er ansatt her, hoppes over.
           json(200, skattesvar(kort("13830197340", [{ trekkode: "LOENN_FRA_HOVEDARBEIDSGIVER", frikort: { frikortbeloep: 65000 } }]), kort("13820499748", [])))
         : json(200, skattesvar({ arbeidstakeridentifikator: "24880199664", resultatForSkattekort: "ikkeSkattekort", inntektsaar: String(iAar) }));
-    expect(await planleggDagligSkattekort()).toBeGreaterThanOrEqual(1);
+    // Bare den 1., 10. og 20. i måneden (datoen i norsk tid).
+    const lagt = ko.length;
+    for (const dato of ["2027-01-02", "2027-01-09", "2027-01-11", "2027-01-19", "2027-01-21", "2027-01-31"]) expect(await planleggDagligSkattekort(dato)).toBe(0);
+    expect(ko).toHaveLength(lagt);
+    for (const dato of ["2027-01-01", "2027-01-20"]) expect(await planleggDagligSkattekort(dato)).toBeGreaterThanOrEqual(1);
+    ko.length = 0;
+    expect(await planleggDagligSkattekort("2027-01-10")).toBeGreaterThanOrEqual(1);
     // Bare denne organisasjonen (databasen deles med de andre testene).
     for (let i = ko.length - 1; i >= 0; i--) if ((ko[i] as any).org_id !== org) ko.splice(i, 1);
     expect(ko).toMatchObject([{ type: "skattekort-hent", daglig: true, kilde: "automatisk" }]);

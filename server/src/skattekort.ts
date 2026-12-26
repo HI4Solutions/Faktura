@@ -4,8 +4,8 @@
 // fra hovedarbeidsgiver (eller biarbeidsgiver) som skattekortet lønnskjøringen bruker.
 //
 //   Når tilgangen er godkjent, og når appen ber om det: alle de ansatte (eller de valgte).
-//   Hver dag: endringene siden sist, de som ikke har skattekortet for året fra Skatteetaten,
-//   og de som ikke er hentet på en uke.
+//   Den 1., 10. og 20. i måneden: endringene siden sist, de som ikke har skattekortet for året
+//   fra Skatteetaten, og de som ikke er hentet på en uke.
 //
 // Tokenet gjelder systembrukeren organisasjonen har godkjent i Altinn (altinn.ts). Bestillingen
 // gir en referanse, og svaret hentes med den (204 til det er klart, minst 2 sekunder mellom
@@ -16,6 +16,7 @@ import { dekrypter } from "./kryptering.js";
 import { adresser, EtatFeil, etatKall, hentToken, SCOPE, systemId } from "./maskinporten.js";
 import { hentEndringsforesporsel, hentForesporsel, lagEndringsforesporsel, lagForesporsel, registrerSystem, tilgangspakker } from "./altinn.js";
 import { leggIKo } from "./tjenester.js";
+import { iDag } from "./regler.js";
 
 const logg = (severity: string, message: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ severity, message, ...data }));
 
@@ -573,8 +574,15 @@ export async function registrerAltinnSystem(): Promise<{ ok: boolean; resultat?:
   }
 }
 
-// Daglig: endringene for organisasjonene med godkjent tilgang (og lønn slått på).
-export async function planleggDagligSkattekort(): Promise<number> {
+// Dagene i måneden endringene hentes. Skatteetaten gir alle endringene siden forrige bestilling,
+// så ingen går tapt mellom dem.
+const SKATTEKORTDAGER = [1, 10, 20];
+
+// Fra den daglige jobben: den 1., 10. og 20. i måneden endringene for organisasjonene med godkjent
+// tilgang (og lønn slått på). Oppgaven har daglig: true fra da det gikk hver dag. dato: i dag i
+// norsk tid (i testene en annen).
+export async function planleggDagligSkattekort(dato = iDag()): Promise<number> {
+  if (!SKATTEKORTDAGER.includes(Number(dato.slice(8, 10)))) return 0;
   const rader = await somSystem((db) =>
     alle<{ org_id: string }>(db, "select org_id from faktura.skattekort_tilgang where status = 'godkjent' and faktura.har_funksjon(org_id, 'lonn')"),
   );

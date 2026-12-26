@@ -1487,8 +1487,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   tilleggsopplysningene og hvor det kom fra (`skattekort_kilde`: manuell eller skatteetaten);
   lønnskjøringen bruker trekket for lønn fra hovedarbeidsgiver, eller fra biarbeidsgiver når
   den ansatte er merket slik (`biarbeidsgiver`, regnes om når valget endres). Uten skattekort
-  trekkes 50 %, uten trekkplikt er det frikort uten beløpsgrense. Hver morgen hentes
-  endringene, og de som mangler skattekortet for året (eller ikke er hentet på en uke); et
+  trekkes 50 %, uten trekkplikt er det frikort uten beløpsgrense. Den 1., 10. og 20. i måneden
+  hentes endringene, og de som mangler skattekortet for året (eller ikke er hentet på en uke); et
   skattekort for et tidligere år erstatter aldri et nyere
 - Rapportmodulen (`0070_rapportmodul.sql`, `server/src/rapportmodul.ts`, siden «Rapporter»):
   én side for rapportene fra alle modulene, med en fane per modul (Faktura, Personal, Lønn og
