@@ -15,6 +15,7 @@ import { Blankett, Delband, EnkelBlankett, Kvittering } from "../blankett";
 import { useKonto } from "../konto";
 import { api } from "../api";
 import { ModulValg, iLista, modulnavn, opplisting, useModuler } from "../moduler";
+import { lastNedOpplysningene } from "../mineOpplysninger";
 import { KONTO_SLETTET, SlettKontoDialog } from "../slettKonto";
 import { forberedPasskey, loggInnMedPasskey, passkeyFeil, stotterPasskey, venterAllerede } from "../passkey";
 import { appAdresse } from "../appsti";
@@ -408,6 +409,18 @@ export function VenterPaaGodkjenning() {
       settOpptatt(false);
     }
   }
+  // Opplysningene om kontoen som fil (mineOpplysninger.tsx).
+  async function lastNedMine() {
+    settOpptatt(true);
+    settMelding(null);
+    try {
+      await lastNedOpplysningene();
+    } catch (e) {
+      settMelding((e as Error).message);
+    } finally {
+      settOpptatt(false);
+    }
+  }
   async function lagre(e: FormEvent) {
     e.preventDefault();
     settFeil(null);
@@ -559,6 +572,9 @@ export function VenterPaaGodkjenning() {
           )}
           <button className="lenke" onClick={loggUt}>
             Logg ut
+          </button>
+          <button className="lenke" disabled={opptatt} onClick={lastNedMine}>
+            Last ned opplysningene mine
           </button>
           <button className="lenke" onClick={() => settSlett(true)}>
             Slett kontoen

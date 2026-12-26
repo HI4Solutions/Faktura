@@ -74,6 +74,7 @@ import { avvisSkjulte, hentModuler, krevGodkjentKonto, meldNyKonto, modulKoder }
 import { sendBekreftelse } from "./epostbekreftelse.js";
 import { aiPaa } from "./ai.js";
 import { grunnSkjema, meldSlettingTilAdmin, slettOrganisasjon } from "./slettOrg.js";
+import { iDag } from "./regler.js";
 
 const uuid = z.string().uuid();
 const datoS = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "må være ÅÅÅÅ-MM-DD");
@@ -351,6 +352,15 @@ export function lagApi() {
 
   // Brukeren sletter sin egen konto (slettKonto.ts).
   api.delete("/meg", slettMinKonto);
+
+  // Opplysningene om kontoen som JSON-fil (Innstillinger → Min konto, 0135_mine_opplysninger.sql):
+  // innsyn og dataportabilitet for det vi er behandlingsansvarlig for. Også før kontoen er godkjent.
+  api.get("/meg/opplysninger", async (c) => {
+    const r = await bruk(c, (db) => en<{ data: unknown }>(db, "select faktura.mine_opplysninger() as data"));
+    c.header("content-disposition", `attachment; filename="admin-konsoll-opplysningene-mine-${iDag()}.json"`);
+    c.header("cache-control", "no-store");
+    return c.body(JSON.stringify(r?.data, null, 2), 200, { "content-type": "application/octet-stream" });
+  });
 
   // Navnet, og mens kontoen venter på godkjenning modulene og om brukeren registrerer seg som
   // person eller organisasjon (med organisasjonsnummeret), også før e-postadressen er bekreftet,
