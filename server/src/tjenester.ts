@@ -138,6 +138,10 @@ export type Oppgave =
   | { type: "publisering-status" }
   | { type: "publisering-publiser"; id: string; utrulling: number | null; infrastruktur: number | null }
   | { type: "publisering-fortsett"; id: string; forsok: number }
+  // Innboksen for plattformen (innboks.ts): innholdet og vedleggene hentes fra Resend, og
+  // plattformadministratorene varsles første gang (varsle: adressene i ADMIN_EPOSTER, som bare
+  // API-et har).
+  | { type: "innboks-hent"; id: string; varsle?: string[] }
   // Rapportmodulen: rapporter (CSV og PDF) på e-post til regnskapsføreren.
   | {
       type: "rapport-send";
@@ -185,6 +189,7 @@ export const OPPGAVETYPER = [
   "publisering-status",
   "publisering-publiser",
   "publisering-fortsett",
+  "innboks-hent",
   "rapport-send",
 ] as const satisfies readonly Oppgave["type"][];
 const alleOppgavetyper: Exclude<Oppgave["type"], (typeof OPPGAVETYPER)[number]> extends never ? true : never = true;

@@ -1,9 +1,9 @@
-// Plattformadministrasjon i tre faner, som også er egne punkter i menyen (Plattform): Oversikt
+// Plattformadministrasjon i fire faner, som også er egne punkter i menyen (Plattform): Oversikt
 // (plattformadministratorens egen oversikt: kontoer og organisasjoner som venter på godkjenning,
 // driftsproblemer, bruken og funksjonene i bruk), Organisasjoner (alle organisasjonene med brukerne
-// de har, søk, detaljer med funksjonene, eksport, og standarden for nye) og Drift. På smale skjermer
-// vises listene som kort.
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+// de har, søk, detaljer med funksjonene, eksport, og standarden for nye), Drift og Innboks (e-posten
+// til domenet, Innboks.tsx). På smale skjermer vises listene som kort.
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, hent } from "../api";
 import { Dialog, Feil, Laster, useData, useHandling, useSmal } from "../felles";
@@ -16,6 +16,7 @@ import { SlettOrganisasjon } from "../slettOrg";
 import { aarFraFilnavn, lesTrekktabellFil } from "../trekktabeller";
 import { SkattekortOppsett } from "./Skattekort";
 import { Publisering } from "./Publisering";
+import { Innboks, useUlesteInnboks } from "./Innboks";
 
 type Org = {
   id: string;
@@ -89,7 +90,7 @@ const bekreftelseStatus: Record<Bekreftelse["status"], string> = {
 };
 const kontoMerke = (s: Bruker["status"]) =>
   s === "venter" ? <span className="merke merke-info">Venter</span> : s === "avvist" ? <span className="merke merke-fare">Avvist</span> : null;
-type Fane = "oversikt" | "organisasjoner" | "drift";
+type Fane = "oversikt" | "organisasjoner" | "drift" | "innboks";
 // En bruker i en organisasjon, med rollen der.
 type OrgBruker = Bruker & { rolle: string };
 const ROLLEREKKE = ["eier", "admin", "fakturerer", "tilpasset", "regnskap", "les", "ansatt"];
@@ -157,7 +158,12 @@ export function Admin() {
   const [sok, settSok] = useSearchParams();
   // Venter, Funksjoner og Brukere er nå en del av Oversikt og Organisasjoner (gamle lenker virker).
   const valgtFane = sok.get("fane") ?? "";
-  const fane: Fane = ["organisasjoner", "funksjoner", "brukere"].includes(valgtFane) ? "organisasjoner" : valgtFane === "drift" ? "drift" : "oversikt";
+  const fane: Fane = ["organisasjoner", "funksjoner", "brukere"].includes(valgtFane)
+    ? "organisasjoner"
+    : valgtFane === "drift" || valgtFane === "innboks"
+      ? valgtFane
+      : "oversikt";
+  const ulesteInnboks = useUlesteInnboks(true);
   const orgs = useData(() => hent<Org[]>("/admin/organisasjoner"), []);
   // Nye kontoer som venter på godkjenning.
   const kontoer = useData(() => hent<KontoVenter[]>("/admin/kontoer"), []);
@@ -165,6 +171,17 @@ export function Admin() {
   const brukere = useData(() => hent<Bruker[]>("/admin/brukere"), []);
   const [valgt, settValgt] = useState<string | null>(null);
   const velgFane = (f: Fane) => settSok(f === "oversikt" ? {} : { fane: f }, { replace: true });
+  // På mobil er fanene en rad som rulles sidelengs: den valgte skal synes.
+  const fanerad = useRef<HTMLDivElement>(null);
+  const antallVenter = (orgs.data ?? []).filter((o) => o.venter_manuell).length + (kontoer.data?.length ?? 0);
+  useEffect(() => {
+    const rad = fanerad.current;
+    const valgtFaneKnapp = rad?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!rad || !valgtFaneKnapp || rad.scrollWidth <= rad.clientWidth) return;
+    const r = rad.getBoundingClientRect();
+    const v = valgtFaneKnapp.getBoundingClientRect();
+    rad.scrollLeft += v.left - r.left - (r.width - v.width) / 2;
+  }, [fane, antallVenter, ulesteInnboks]);
 
   // Plattformen krever innlogging med passkey eller kode fra autentiseringsappen (verifisering.ts).
   // En ny administrator har ingen ennå; de legges til under Min konto.
@@ -184,11 +201,11 @@ export function Admin() {
       </div>
     );
   if (orgs.feil) return <Feil melding={orgs.feil} />;
-  const venter = (orgs.data ?? []).filter((o) => o.venter_manuell).length + (kontoer.data?.length ?? 0);
   const faner: [Fane, string][] = [
-    ["oversikt", `Plattformoversikt${venter ? ` (${venter})` : ""}`],
+    ["oversikt", `Plattformoversikt${antallVenter ? ` (${antallVenter})` : ""}`],
     ["organisasjoner", "Organisasjoner"],
     ["drift", "Drift"],
+    ["innboks", `Innboks${ulesteInnboks ? ` (${ulesteInnboks})` : ""}`],
   ];
 
   return (
@@ -201,16 +218,18 @@ export function Admin() {
           </div>
         </div>
       ) : (
-        <h1>{fane === "drift" ? "Drift" : "Organisasjoner"}</h1>
+        <h1>{fane === "drift" ? "Drift" : fane === "innboks" ? "Innboks" : "Organisasjoner"}</h1>
       )}
-      <div className="faner" role="tablist">
+      <div className="faner" role="tablist" ref={fanerad}>
         {faner.map(([v, t]) => (
           <button key={v} role="tab" aria-selected={fane === v} className={fane === v ? "valgt" : ""} onClick={() => velgFane(v)}>
             {t}
           </button>
         ))}
       </div>
-      {!orgs.data ? (
+      {fane === "innboks" ? (
+        <Innboks />
+      ) : !orgs.data ? (
         <Laster />
       ) : fane === "oversikt" ? (
         <>

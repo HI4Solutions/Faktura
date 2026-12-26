@@ -33,6 +33,7 @@ import { Ferie } from "./sider/Ferie";
 import { MittFravaerSide } from "./sider/Fravaer";
 import { MinSide } from "./sider/MinSide";
 import { Beskjeder, useUlesteBeskjeder } from "./sider/Beskjeder";
+import { useUlesteInnboks } from "./sider/Innboks";
 import { Sjekklister } from "./sider/Sjekklister";
 import { Lonn } from "./sider/Lonn";
 import { Regnskap } from "./sider/Regnskap";
@@ -47,7 +48,7 @@ import { iFakturadelen } from "./fakturameny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
 import { Menyark, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
 import {
-  IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonDrift, IkonEkstraTimer, IkonFaktura, IkonFerie,
+  IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonDrift, IkonEkstraTimer, IkonEpost, IkonFaktura, IkonFerie,
   IkonFravaer, IkonHoyre, IkonInnstillinger, IkonInstaller, IkonKalender, IkonKlokke, IkonKontoplan, IkonKunder, IkonLedigeVakter, IkonLoggUt, IkonLonn, IkonMeny, IkonMineVakter, IkonMva,
   IkonNokkel, IkonOversikt, IkonPeriodisering, IkonPerson, IkonPluss, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
   IkonTimebank, IkonUtgift, IkonVelg, IkonVenstre,
@@ -267,6 +268,8 @@ function Ramme() {
     ((visFaktura && harFunksjon(org, "rapporter")) || visRegnskap || (kanSePersonal(org) && harFunksjon(org, "ansatte")) || (kanSeLonn(org) && harFunksjon(org, "lonn")));
   const uleste = useUlesteBeskjeder(org?.id, visBeskjeder);
   const nyeBeskjeder = sted.pathname === "/beskjeder" ? 0 : uleste;
+  // Uleste e-poster i innboksen for plattformen (Plattform → Innboks).
+  const nyInnboks = useUlesteInnboks(!!meg?.plattformadmin);
   // Personalmodulen (Ansatte, Vaktplan, Timer, Ferie og Beskjeder): tettere på mobil (styles.css).
   const iPersonal = /^\/(ansatte|vakter|timer|ferie|beskjeder|sjekklister|lonn|fravaer|meg)(\/|$)/.test(sted.pathname);
   // Eier og administrator har Timer og Ferie som ett punkt, «Timer og ferie» (Ferie er en fane på Timer).
@@ -382,11 +385,12 @@ function Ramme() {
   // Plattformadministratoren (GitHub-variabelen ADMIN_EPOSTER) har sin egen oversikt over plattformen,
   // organisasjonene og driften (fanene i Admin.tsx).
   const adminFane = sted.pathname === "/admin" ? (her.get("fane") ?? "oversikt") : null;
-  // Det siste er navnet i bunnmenyen på mobil.
-  const plattformPunkter: [string, string, string[], MenyIkon, string][] = [
+  // Navnet i bunnmenyen på mobil, og tallet ved punktet (uleste e-poster i innboksen).
+  const plattformPunkter: [string, string, string[], MenyIkon, string, number?][] = [
     ["/admin", "Plattformoversikt", ["oversikt"], IkonNokkel, "Oversikt"],
     ["/admin?fane=organisasjoner", "Organisasjoner", ["organisasjoner", "funksjoner", "brukere"], IkonSkjold, "Organisasjoner"],
     ["/admin?fane=drift", "Drift", ["drift"], IkonDrift, "Drift"],
+    ["/admin?fane=innboks", "Innboks", ["innboks"], IkonEpost, "Innboks", nyInnboks],
   ];
 
   // Sidemenyen: modulene i hovedmenyen (Oversikt øverst, så Plattform for plattformadministratoren
@@ -415,7 +419,7 @@ function Ramme() {
         "plattform",
         "Plattform",
         IkonNokkel,
-        plattformPunkter.map(([til, tekst, faner, Ikon, kort]) => ({ ...punkt(til, Ikon, tekst, !!adminFane && faner.includes(adminFane)), kort })),
+        plattformPunkter.map(([til, tekst, faner, Ikon, kort, teller]) => ({ ...punkt(til, Ikon, tekst, !!adminFane && faner.includes(adminFane), teller), kort })),
         sted.pathname === "/admin",
       ),
     ...(org && !ansatt
@@ -508,7 +512,7 @@ function Ramme() {
   const velgBareModuler = snarvei.some((s) => s.type === "modul") && bunnmoduler.length > snarvei.length;
   // Nye beskjeder som ikke står på en snarvei, gir en prikk på «Meny».
   const vist = snarvei.reduce((n, s) => n + (s.type === "modul" ? nye(s.modul) : s.type === "side" ? (s.punkt.teller ?? 0) : 0), 0);
-  const prikkPaaMeny = nyeBeskjeder > vist;
+  const prikkPaaMeny = nyeBeskjeder + nyInnboks > vist;
   // Er siden ikke i bunnmenyen (en modul som ikke står der, eller Innstillinger), er «Meny» markert.
   const iBunnmenyen =
     sted.pathname === "/" ||
@@ -698,7 +702,7 @@ function Ramme() {
           aria-haspopup="dialog"
           aria-expanded={ark === "meny"}
           aria-controls="mobilmeny"
-          aria-label={prikkPaaMeny ? `Meny (${nyeBeskjeder} nye beskjeder)` : undefined}
+          aria-label={prikkPaaMeny ? (nyInnboks ? `Meny (${nyeBeskjeder + nyInnboks} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
           onClick={() => settArk("meny")}
         >
           <span className="bunn-ikon">

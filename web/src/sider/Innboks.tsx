@@ -1,0 +1,407 @@
+// Innboksen for plattformen (Plattform → Innboks): e-posten til domenet (post@adminkonsoll.no),
+// som Resend tar imot og serveren lagrer (server/src/innboks.ts). Teksten vises som den er. Html-en
+// vises i en sandkasse uten skript, skjemaer og tilgang til appen, og uten bilder fra nettet (de
+// kan vise avsenderen at e-posten er åpnet) til plattformadministratoren ber om dem. Vedleggene
+// lastes ned som filer og vises aldri i appen.
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api, hent, lastNed } from "../api";
+import { Dialog, Feil, Laster, Tom, useData, useHandling } from "../felles";
+import { dato, iDag, leggTilDager } from "../format";
+import { IkonBinders, IkonEpost } from "../ikoner";
+
+type Rad = {
+  id: string;
+  mottatt: string;
+  fra: string;
+  til: string[];
+  emne: string;
+  utdrag: string;
+  lest: boolean;
+  vedlegg: number;
+  hentet: boolean;
+  hentefeil: string | null;
+};
+type Liste = { totalt: number; uleste: number; eposter: Rad[] };
+type Vedlegg = { id: string; filnavn: string | null; type: string; storrelse: number; innebygd: boolean; lagret: boolean };
+type Epost = {
+  id: string;
+  mottatt: string;
+  fra: string;
+  til: string[];
+  kopi: string[];
+  svar_til: string[];
+  emne: string;
+  tekst: string | null;
+  html: string | null;
+  hentet: string | null;
+  hentefeil: string | null;
+  lest: string | null;
+  lest_av: string | null;
+  vedlegg: Vedlegg[];
+};
+
+// Sier fra til tallet i menyen (useUlesteInnboks) at en e-post er lest, ulest eller slettet.
+const ENDRET = "hi4:innboks-endret";
+const innboksEndret = () => window.dispatchEvent(new Event(ENDRET));
+
+// Uleste e-poster i innboksen, for menyen og fanen. Hentes når siden vises og hvert andre minutt.
+export function useUlesteInnboks(aktiv: boolean) {
+  const [uleste, settUleste] = useState(0);
+  useEffect(() => {
+    settUleste(0);
+    if (!aktiv) return;
+    let nr = 0; // svar på en eldre henting gjelder ikke
+    const sjekk = () => {
+      if (document.visibilityState !== "visible") return;
+      const mitt = ++nr;
+      hent<{ uleste: number }>("/admin/innboks/uleste")
+        .then((s) => mitt === nr && settUleste(s.uleste))
+        .catch(() => {});
+    };
+    sjekk();
+    const tid = window.setInterval(sjekk, 120_000);
+    document.addEventListener("visibilitychange", sjekk);
+    window.addEventListener(ENDRET, sjekk);
+    return () => {
+      nr++;
+      clearInterval(tid);
+      document.removeEventListener("visibilitychange", sjekk);
+      window.removeEventListener(ENDRET, sjekk);
+    };
+  }, [aktiv]);
+  return uleste;
+}
+
+const osloDato = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }); // «2026-12-26»
+const klokka = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Oslo" }); // «09:12»
+// Tidspunktene fra databasen har mikrosekunder, som ikke alle nettlesere leser.
+const somDato = (iso: string) => new Date(iso.replace(/(\.\d{3})\d+/, "$1"));
+// «i dag kl. 09:12», «i går kl. 16:40» eller «12.10.2026 kl. 08:12».
+function tidspunkt(iso: string) {
+  const t = somDato(iso);
+  const d = osloDato.format(t);
+  const idag = iDag();
+  return `${d === idag ? "i dag" : d === leggTilDager(idag, -1) ? "i går" : dato(d)} kl. ${klokka.format(t)}`;
+}
+// I lista: klokkeslettet i dag, «i går», ellers datoen.
+function kortTid(iso: string) {
+  const t = somDato(iso);
+  const d = osloDato.format(t);
+  const idag = iDag();
+  return d === idag ? klokka.format(t) : d === leggTilDager(idag, -1) ? "i går" : dato(d);
+}
+const storrelse = (b: number) =>
+  b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${Math.round(b / 1024)} kB` : `${(b / 1024 / 1024).toLocaleString("nb-NO", { maximumFractionDigits: 1 })} MB`;
+
+// «Kari Kunde <kari@example.com>» → «Kari Kunde»; uten navn: adressen (som avsendernavn på serveren).
+export function avsendernavn(fra: string) {
+  const m = fra.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  return (m ? m[1].trim() || m[2].trim() : fra.trim()) || "ukjent avsender";
+}
+
+// Html-en fra avsenderen, klar for en iframe med sandbox: uten skript, rammer, skjemaer og lenker til
+// noe annet enn nettsider, e-post og telefon. Dokumentet får sin egen CSP: bare stilene og bildene i
+// selve e-posten (data:), og bilder fra nettet bare når «bilder» er sann. Lenkene åpnes i en ny fane,
+// uten henvisning tilbake.
+export function tryggHtml(html: string, bilder: boolean): { dokument: string; eksterneBilder: number } {
+  const d = new DOMParser().parseFromString(html, "text/html");
+  d.querySelectorAll("script, noscript, template, iframe, frame, frameset, object, embed, applet, form, base, link, meta").forEach((e) => e.remove());
+  for (const e of Array.from(d.querySelectorAll("*")))
+    for (const a of Array.from(e.attributes)) if (/^on/i.test(a.name) || /^(formaction|action|srcdoc|ping)$/i.test(a.name)) e.removeAttribute(a.name);
+  let eksterneBilder = 0;
+  for (const img of Array.from(d.querySelectorAll("img, source"))) {
+    const kilde = (img.getAttribute("src") ?? "").trim();
+    if (img.hasAttribute("srcset")) img.removeAttribute("srcset");
+    if (!kilde || kilde.startsWith("data:")) continue;
+    eksterneBilder++;
+    if (!bilder || !kilde.startsWith("https:")) img.removeAttribute("src");
+  }
+  for (const a of Array.from(d.querySelectorAll("a, area"))) {
+    const href = (a.getAttribute("href") ?? "").trim();
+    if (href && !/^(https?:|mailto:|tel:|#)/i.test(href)) a.removeAttribute("href");
+    // Lenker til et sted i e-posten blir i rammen; de andre åpnes i en ny fane.
+    if (href.startsWith("#")) a.removeAttribute("target");
+    else {
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener noreferrer");
+    }
+  }
+  const csp = `default-src 'none'; img-src data:${bilder ? " https:" : ""}; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'`;
+  const meta = (attr: Record<string, string>) => {
+    const m = d.createElement("meta");
+    for (const [k, v] of Object.entries(attr)) m.setAttribute(k, v);
+    return m;
+  };
+  const stil = d.createElement("style");
+  stil.textContent =
+    "html{background:#fff;color:#1a1a1a}body{margin:16px;font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}";
+  // Først i <head>, før noe i e-posten kan laste noe.
+  d.head.prepend(meta({ charset: "utf-8" }), meta({ "http-equiv": "Content-Security-Policy", content: csp }), meta({ name: "referrer", content: "no-referrer" }), stil);
+  return { dokument: `<!doctype html>${d.documentElement.outerHTML}`, eksterneBilder };
+}
+
+export function Innboks() {
+  const [sok, settSok] = useSearchParams();
+  const liste = useData(() => hent<Liste>("/admin/innboks"), []);
+  const valgt = sok.get("epost");
+  const apne = (id: string | null) => {
+    const neste = new URLSearchParams(sok);
+    if (id) neste.set("epost", id);
+    else neste.delete("epost");
+    settSok(neste, { replace: true });
+  };
+
+  if (liste.feil) return <Feil melding={liste.feil} />;
+  if (!liste.data) return <Laster />;
+  const { eposter, totalt, uleste } = liste.data;
+  const rad = eposter.find((e) => e.id === valgt);
+
+  return (
+    <>
+      <p className="dempet innboks-intro">
+        E-post til post@adminkonsoll.no kommer hit fra Resend. Plattformadministratorene får varsel når det kommer ny e-post, og den slettes
+        etter 12 måneder.
+        {totalt > 0 && ` ${totalt === 1 ? "1 e-post" : `${totalt} e-poster`}${uleste ? `, ${uleste} ulest${uleste === 1 ? "" : "e"}` : ""}.`}
+      </p>
+      {eposter.length === 0 ? (
+        <div className="kort">
+          <Tom ikon={<IkonEpost />} tittel="Ingen e-post ennå">
+            <span>E-post til post@adminkonsoll.no kommer hit.</span>
+          </Tom>
+        </div>
+      ) : (
+        <div className="kort liste innboks-liste">
+          {eposter.map((e) => (
+            <button key={e.id} type="button" className={`liste-rad${e.lest ? "" : " ulest"}`} onClick={() => apne(e.id)}>
+              <span className="linje">
+                <span className="tittel">
+                  {!e.lest && <span className="innboks-prikk" role="img" aria-label="Ulest" />}
+                  {avsendernavn(e.fra)}
+                </span>
+                <span className="innboks-tid">{kortTid(e.mottatt)}</span>
+              </span>
+              <span className="linje">
+                <span className="innboks-emne">{e.emne || "(uten emne)"}</span>
+                {e.vedlegg > 0 && (
+                  <span className="innboks-binders" role="img" aria-label={e.vedlegg === 1 ? "1 vedlegg" : `${e.vedlegg} vedlegg`}>
+                    <IkonBinders storrelse={15} />
+                  </span>
+                )}
+              </span>
+              <span className="under">{e.hentefeil ? "Innholdet kunne ikke hentes fra Resend" : !e.hentet ? "Henter innholdet …" : e.utdrag || "\u00a0"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <Dialog
+        apen={!!valgt}
+        lukk={() => {
+          apne(null);
+          liste.last();
+        }}
+        tittel={rad?.emne || "E-post"}
+        bred
+      >
+        {valgt && (
+          <EpostVisning
+            key={valgt}
+            id={valgt}
+            endret={() => {
+              innboksEndret();
+              liste.last();
+            }}
+            lukk={() => apne(null)}
+          />
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lukk: () => void }) {
+  const { data: e, feil, last } = useData(() => hent<Epost>(`/admin/innboks/${id}`), [id]);
+  const h = useHandling();
+  const [visning, settVisning] = useState<"tekst" | "html">("tekst");
+  const [bilder, settBilder] = useState(false);
+  const [sletter, settSletter] = useState(false);
+  const [forsok, settForsok] = useState(0);
+
+  // Åpnet er lest: lista og tallet i menyen oppdateres.
+  const lastet = !!e;
+  useEffect(() => {
+    if (lastet) endret();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastet]);
+  // Teksten først når den finnes; ellers html-en.
+  useEffect(() => {
+    if (e) settVisning(e.tekst ? "tekst" : "html");
+  }, [e?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mens workeren henter innholdet fra Resend: se etter igjen en stund.
+  const venter = !!e && !e.hentet && !e.hentefeil;
+  useEffect(() => {
+    if (!venter || forsok >= 15) return;
+    const t = window.setTimeout(() => {
+      settForsok((n) => n + 1);
+      last();
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [venter, forsok, last]);
+
+  const html = useMemo(() => (e?.html ? tryggHtml(e.html, bilder) : null), [e?.html, bilder]);
+
+  if (feil) return <Feil melding={feil} />;
+  if (!e) return <Laster />;
+  const vedlegg = e.vedlegg.filter((v) => !v.innebygd);
+  const hentIgjen = () =>
+    h.kjor(async () => {
+      await api("POST", `/admin/innboks/${e.id}/hent`);
+      settForsok(0);
+      await last();
+      endret();
+    });
+
+  return (
+    <div className="innboks-epost">
+      <dl className="innboks-hode">
+        <dt>Fra</dt>
+        <dd>{e.fra}</dd>
+        <dt>Til</dt>
+        <dd>{e.til.join(", ") || "–"}</dd>
+        {e.kopi.length > 0 && (
+          <>
+            <dt>Kopi</dt>
+            <dd>{e.kopi.join(", ")}</dd>
+          </>
+        )}
+        {e.svar_til.length > 0 && (
+          <>
+            <dt>Svar til</dt>
+            <dd>{e.svar_til.join(", ")}</dd>
+          </>
+        )}
+        <dt>Mottatt</dt>
+        <dd>{tidspunkt(e.mottatt)}</dd>
+      </dl>
+
+      {e.hentefeil && (
+        <div className="melding feil">
+          <span>Innholdet kunne ikke hentes fra Resend. {e.hentefeil}</span>
+          <button type="button" className="lenke" disabled={h.opptatt} onClick={hentIgjen}>
+            Hent på nytt
+          </button>
+        </div>
+      )}
+      {venter && (
+        <div className="melding info">
+          <span>{forsok >= 15 ? "Innholdet er ikke hentet fra Resend ennå." : "Henter innholdet fra Resend …"}</span>
+          {forsok >= 15 && (
+            <button type="button" className="lenke" disabled={h.opptatt} onClick={hentIgjen}>
+              Hent på nytt
+            </button>
+          )}
+        </div>
+      )}
+      <Feil melding={h.feil} />
+
+      {e.tekst && html && (
+        <div className="faner innboks-visning" role="tablist">
+          <button type="button" role="tab" aria-selected={visning === "tekst"} className={visning === "tekst" ? "valgt" : ""} onClick={() => settVisning("tekst")}>
+            Tekst
+          </button>
+          <button type="button" role="tab" aria-selected={visning === "html"} className={visning === "html" ? "valgt" : ""} onClick={() => settVisning("html")}>
+            Som avsenderen laget den
+          </button>
+        </div>
+      )}
+      {visning === "html" && html ? (
+        <>
+          {html.eksterneBilder > 0 && !bilder && (
+            <div className="melding info">
+              <span>Bilder fra nettet vises ikke: avsenderen kan se når de lastes inn.</span>
+              <button type="button" className="lenke" onClick={() => settBilder(true)}>
+                Vis bildene
+              </button>
+            </div>
+          )}
+          <iframe
+            className="innboks-html"
+            title="E-posten"
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="no-referrer"
+            srcDoc={html.dokument}
+          />
+        </>
+      ) : e.tekst ? (
+        <pre className="innboks-tekst">{e.tekst}</pre>
+      ) : (
+        e.hentet && <p className="dempet">E-posten er tom.</p>
+      )}
+
+      {vedlegg.length > 0 && (
+        <ul className="liste-enkel innboks-vedlegg" aria-label="Vedlegg">
+          {vedlegg.map((v) => (
+            <li key={v.id}>
+              <span className="tittel">
+                <IkonBinders storrelse={15} />
+                <span className="innboks-filnavn">{v.filnavn ?? "vedlegg"}</span>
+                <span className="dempet innboks-str">{storrelse(v.storrelse)}</span>
+              </span>
+              {v.lagret ? (
+                <button type="button" className="lenke" disabled={h.opptatt} onClick={() => h.kjor(() => lastNed(`/admin/innboks/${e.id}/vedlegg/${v.id}`, v.filnavn ?? "vedlegg"))}>
+                  Last ned
+                </button>
+              ) : (
+                <span className="dempet">For stort til å lagres her</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="knapper innboks-knapper">
+        {sletter ? (
+          <>
+            <span>Slette e-posten for godt?</span>
+            <button
+              type="button"
+              className="fare"
+              disabled={h.opptatt}
+              onClick={() =>
+                h.kjor(async () => {
+                  await api("DELETE", `/admin/innboks/${e.id}`);
+                  endret();
+                  lukk();
+                })
+              }
+            >
+              Slett
+            </button>
+            <button type="button" disabled={h.opptatt} onClick={() => settSletter(false)}>
+              Avbryt
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={h.opptatt}
+              onClick={() =>
+                h.kjor(async () => {
+                  await api("PUT", `/admin/innboks/${e.id}/lest`, { lest: false });
+                  endret();
+                  lukk();
+                })
+              }
+            >
+              Merk som ulest
+            </button>
+            <button type="button" className="fare" disabled={h.opptatt} onClick={() => settSletter(true)}>
+              Slett
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

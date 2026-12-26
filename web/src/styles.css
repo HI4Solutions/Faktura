@@ -1241,6 +1241,35 @@ tr.makstak-linje td { color: var(--ok); }
 .admin-fakta > div { min-width: 0; }
 .admin-fakta dt { font-size: 0.7rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--dempet); }
 .admin-fakta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+/* Innboksen for plattformen (Plattform → Innboks, sider/Innboks.tsx) */
+.innboks-intro { margin: 0 0 14px; }
+.innboks-liste .liste-rad .tittel { display: flex; align-items: center; gap: 7px; font-weight: 500; }
+.innboks-liste .liste-rad.ulest .tittel, .innboks-liste .liste-rad.ulest .innboks-emne { font-weight: 650; }
+.innboks-prikk { width: 8px; height: 8px; border-radius: 50%; background: var(--aksent); flex: none; }
+.innboks-tid { color: var(--dempet); font-size: 0.84rem; white-space: nowrap; flex: none; }
+.innboks-emne { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.innboks-binders { display: inline-flex; flex: none; color: var(--dempet); }
+.innboks-hode { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0 0 14px; font-size: 0.9rem; }
+.innboks-hode dt { color: var(--dempet); }
+.innboks-hode dd { margin: 0; overflow-wrap: anywhere; }
+.innboks-epost .melding { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+.innboks-visning { margin-bottom: 10px; }
+.innboks-tekst {
+  margin: 0; padding: 14px 16px; max-height: 62vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: inherit; font-size: 0.95rem; line-height: 1.55; background: var(--flate-2); border: 1px solid var(--kant); border-radius: var(--radius-s);
+}
+/* Html-en fra avsenderen er laget for hvit bakgrunn, også i mørk modus. */
+.innboks-html { display: block; width: 100%; height: min(62vh, 720px); border: 1px solid var(--kant); border-radius: var(--radius-s); background: #fff; }
+.innboks-vedlegg { margin-top: 12px; }
+/* Filnavnet og størrelsen til venstre, «Last ned» til høyre; er det for smalt, kommer det under. */
+.innboks-vedlegg li { flex-wrap: wrap; gap: 4px 12px; }
+.innboks-vedlegg .tittel { display: flex; align-items: center; gap: 6px; flex: 1 1 13rem; min-width: 0; }
+.innboks-vedlegg .tittel svg { flex: none; }
+.innboks-filnavn { min-width: 0; overflow-wrap: anywhere; }
+.innboks-str { flex: none; white-space: nowrap; font-weight: 450; }
+.innboks-vedlegg li > :last-child { white-space: nowrap; }
+.innboks-knapper { margin-top: 16px; }
 .admin td.hel-linje { white-space: nowrap; }
 .admin-detaljer > p:first-child { margin-top: 0; }
 .admin-detaljer section { margin-top: 20px; }

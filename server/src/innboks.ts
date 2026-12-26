@@ -1,0 +1,257 @@
+// Innboksen for plattformen (Plattform → Innboks, 0132_innboks.sql, docs/domene.md «E-post til
+// domenet»). E-post til adminkonsoll.no (post@adminkonsoll.no) tas imot av Resend (MX-oppføringen),
+// som sier fra med hendelsen email.received til webhooken (resendWebhook.ts). Webhooken lagrer det
+// Resend melder (avsender, mottakere, emne) og legger hentingen i køen. Workeren varsler
+// plattformadministratorene (push) første gang og henter teksten, html-en og vedleggene fra Resend
+// med API-nøkkelen. Nøkkelen må ha full tilgang: en nøkkel som bare kan sende, får ikke lese
+// e-posten som kommer inn, og da står det i innboksen hva som må gjøres.
+//
+// Ingenting sendes videre på e-post eller besvares automatisk (det kunne gitt en sløyfe).
+import { Hono, type Context } from "hono";
+import { Resend, type ErrorResponse } from "resend";
+import { z } from "zod";
+import { config } from "./config.js";
+import { en, somBetrodd, somSystem } from "./db.js";
+import { ApiFeil } from "./feil.js";
+import { sendVarsel } from "./push.js";
+import { leggIKo } from "./tjenester.js";
+
+const logg = (severity: string, message: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ severity, message, ...data }));
+
+// Grensene for det som lagres (databasen har de samme). Vedlegg over grensen står i lista med
+// navn og størrelse, men lastes ikke ned.
+export const MAKS_TEKST = 1024 * 1024; // tegn
+export const MAKS_HTML = 8 * 1024 * 1024; // tegn; bildene i e-posten står i html-en (data:)
+export const MAKS_VEDLEGG = 10 * 1024 * 1024; // byte per vedlegg
+export const MAKS_VEDLEGG_TOTALT = 25 * 1024 * 1024; // byte per e-post
+
+// Tekst fra avsenderen: uten NUL-tegn (Postgres tar dem ikke) og ikke lenger enn grensen.
+const ren = (t: string | null | undefined, maks: number) => (t ?? "").replace(/\u0000/g, "").slice(0, maks);
+const liste = (l: (string | null | undefined)[] | null | undefined) =>
+  (l ?? [])
+    .map((a) => ren(a, 500).trim())
+    .filter(Boolean)
+    .slice(0, 50);
+
+// Tidspunktet fra Resend (ISO 8601, eller med mellomrom og «+00» slik Postgres skriver det).
+function tidspunkt(t: string | null | undefined): string | null {
+  if (!t) return null;
+  const iso = t.trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+// «Kari Kunde <kari@example.com>» → «Kari Kunde»; uten navn: adressen.
+export function avsendernavn(fra: string): string {
+  const m = fra.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  return (m ? m[1].trim() || m[2].trim() : fra.trim()) || "ukjent avsender";
+}
+
+// ---------------------------------------------------------------------------
+// Webhooken (API-et): hendelsen email.received
+// ---------------------------------------------------------------------------
+
+const Mottatt = z.object({
+  email_id: z.string().trim().min(1).max(200),
+  created_at: z.string().max(100).nullish(),
+  from: z.string().nullish(),
+  to: z.array(z.string().nullable()).nullish(),
+  cc: z.array(z.string().nullable()).nullish(),
+  subject: z.string().nullish(),
+  message_id: z.string().nullish(),
+});
+
+export async function mottaInnboksEpost(data: unknown): Promise<void> {
+  const d = Mottatt.parse(data);
+  const r = (await somSystem((db) =>
+    en<{ r: { id: string; ny: boolean; hentet: boolean } }>(db, "select faktura.motta_innboks_epost($1, $2, $3, $4, $5, $6, $7) as r", [
+      d.email_id,
+      tidspunkt(d.created_at),
+      ren(d.from, 500),
+      liste(d.to),
+      liste(d.cc),
+      ren(d.subject, 998),
+      ren(d.message_id, 500) || null,
+    ]),
+  ))!.r;
+  // Samme e-post igjen (Resend prøver på nytt når den ikke fikk svar): hentingen legges i køen
+  // igjen bare om den ikke er gjort. Plattformadministratorene varsles uansett bare én gang.
+  if (r.ny || !r.hentet) await leggIKo({ type: "innboks-hent", id: r.id, varsle: config.adminEposter });
+  logg("INFO", "E-post til innboksen", { innboks_id: r.id, ny: r.ny });
+}
+
+// ---------------------------------------------------------------------------
+// Workeren: varselet, og innholdet og vedleggene fra Resend
+// ---------------------------------------------------------------------------
+
+// Feil som ikke blir borte av å prøve igjen: de lagres på e-posten og vises i innboksen.
+function varigFeil(f: ErrorResponse): string | null {
+  if (f.name === "restricted_api_key")
+    return "Resend-nøkkelen kan bare sende e-post. For å lese e-posten som kommer inn, trenger appen en nøkkel med full tilgang (Full access): lag den i Resend og legg den inn som resend-api-key i Secret Manager.";
+  if (f.name === "invalid_api_key" || f.name === "missing_api_key") return "Resend godtok ikke API-nøkkelen (resend-api-key i Secret Manager).";
+  if (f.name === "not_found" || f.statusCode === 404) return "Resend finner ikke e-posten (den kan være slettet der).";
+  if (f.statusCode === 401 || f.statusCode === 403 || f.statusCode === 422 || f.name === "validation_error" || f.name === "invalid_access")
+    return `Resend svarte: ${f.message}`;
+  return null;
+}
+
+const lagreFeil = (id: string, feil: string) =>
+  somSystem((db) => db.query("select faktura.lagre_innboks_innhold($1, null, null, null, null, $2)", [id, feil]));
+
+export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Promise<void> {
+  const e = (
+    await somSystem((db) =>
+      en<{ r: { resend_id: string; fra: string; emne: string; varsle: boolean } | null }>(db, "select faktura.ta_innboks_til_henting($1) as r", [o.id]),
+    )
+  )?.r;
+  if (!e) return; // slettet i mellomtiden
+
+  // Varselet går først (avsenderen og emnet har vi fra webhooken), så det ikke venter på Resend.
+  if (e.varsle && o.varsle?.length)
+    await sendVarsel({
+      hendelse: "innboks",
+      eposter: o.varsle,
+      tittel: `E-post fra ${avsendernavn(e.fra)}`,
+      tekst: e.emne || "(uten emne)",
+      url: `/admin?fane=innboks&epost=${o.id}`,
+      tag: `innboks-${o.id}`,
+    }).catch((f) => logg("WARNING", "Varselet om e-post til innboksen ble ikke sendt", { innboks_id: o.id, feil: (f as Error).message }));
+
+  if (!config.resendNokkel || config.resendNokkel === "ikke-satt") {
+    await lagreFeil(o.id, "Resend er ikke satt opp (resend-api-key i Secret Manager).");
+    return;
+  }
+  const resend = new Resend(config.resendNokkel);
+  const { data, error } = await resend.emails.receiving.get(e.resend_id);
+  if (error) {
+    const varig = varigFeil(error);
+    if (!varig) throw new Error(`Resend svarte ikke på hentingen av e-posten: ${error.message}`); // Cloud Tasks prøver igjen
+    logg("WARNING", "E-posten til innboksen kunne ikke hentes", { innboks_id: o.id, feil: error.name });
+    await lagreFeil(o.id, varig);
+    return;
+  }
+
+  const html = data.html && data.html.length <= MAKS_HTML ? ren(data.html, MAKS_HTML) : null;
+  let tekst = data.text ? ren(data.text, MAKS_TEKST) : null;
+  if (data.html && !html) tekst = `${tekst ?? ""}${tekst ? "\n\n" : ""}(HTML-versjonen av e-posten var for stor til å vises her.)`;
+
+  // Vedleggene først: innholdet lagres sist, så en henting som feiler halvveis, prøves igjen.
+  let totalt = 0;
+  for (const v of (data.attachments ?? []).slice(0, 50)) {
+    // Bildene i selve e-posten står alt i html-en; uten html-en er de vanlige vedlegg.
+    const innebygd = !!html && v.content_disposition === "inline" && !!v.content_id;
+    let innhold: Buffer | null = null;
+    if (!innebygd && v.size <= MAKS_VEDLEGG && totalt + v.size <= MAKS_VEDLEGG_TOTALT) {
+      innhold = await lastNedVedlegg(resend, e.resend_id, v.id);
+      if (innhold && (innhold.length > MAKS_VEDLEGG || totalt + innhold.length > MAKS_VEDLEGG_TOTALT)) innhold = null;
+      totalt += innhold?.length ?? 0;
+    }
+    await somSystem((db) =>
+      db.query("select faktura.lagre_innboks_vedlegg($1, $2, $3, $4, $5, $6, $7)", [
+        o.id,
+        v.id,
+        ren(v.filename, 255) || null,
+        ren(v.content_type, 255),
+        v.size,
+        innebygd,
+        innhold,
+      ]),
+    );
+  }
+
+  await somSystem((db) =>
+    db.query("select faktura.lagre_innboks_innhold($1, $2, $3, $4, $5, null)", [o.id, tekst, html, liste(data.cc), liste(data.reply_to)]),
+  );
+  logg("INFO", "E-posten til innboksen er hentet", { innboks_id: o.id, vedlegg: data.attachments?.length ?? 0 });
+}
+
+// Vedlegget fra Resend: en adresse som gjelder en kort stund, og så innholdet derfra. null: Resend
+// har det ikke (lenger).
+async function lastNedVedlegg(resend: Resend, epostId: string, id: string): Promise<Buffer | null> {
+  const { data, error } = await resend.emails.receiving.attachments.get({ emailId: epostId, id });
+  if (error) {
+    if (varigFeil(error)) return null;
+    throw new Error(`Resend svarte ikke på hentingen av vedlegget: ${error.message}`);
+  }
+  const url = new URL(data.download_url);
+  if (url.protocol !== "https:") return null;
+  const svar = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (svar.status === 403 || svar.status === 404) return null;
+  if (!svar.ok) throw new Error(`Vedlegget kunne ikke lastes ned fra Resend (${svar.status})`);
+  return Buffer.from(await svar.arrayBuffer());
+}
+
+// Den daglige jobben (worker.ts): e-post som kom for mer enn 12 måneder siden.
+export async function slettGammelInnboks(): Promise<number> {
+  const n = (await somSystem((db) => en<{ n: number }>(db, "select faktura.slett_gammel_innboks() as n")))!.n;
+  if (n) logg("INFO", "Gammel e-post i innboksen er slettet", { antall: n });
+  return n;
+}
+
+// ---------------------------------------------------------------------------
+// Plattformadministratoren: monteres under /api/admin (plattformadmin med totrinn, verifisering.ts)
+// ---------------------------------------------------------------------------
+
+// Filnavnet i Content-Disposition: bare trygge tegn i reservenavnet, og hele navnet i filename*.
+function vedleggshode(filnavn: string | null): string {
+  const navn = (filnavn ?? "vedlegg").replace(/[\r\n"\\/]/g, "_").slice(0, 200) || "vedlegg";
+  return `attachment; filename="${navn.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(navn)}`;
+}
+
+export function innboksAdminRuter() {
+  const r = new Hono();
+  const uuid = (c: Context, navn = "id") => z.string().uuid().parse(c.req.param(navn));
+  const bruker = (c: Context) => c.get("bruker").id;
+
+  r.get("/innboks", async (c) => c.json((await somBetrodd(bruker(c), (db) => en(db, "select faktura.admin_innboks() as d")))!.d));
+  // Tallet i menyen.
+  r.get("/innboks/uleste", async (c) =>
+    c.json({ uleste: (await somBetrodd(bruker(c), (db) => en<{ n: number }>(db, "select faktura.innboks_uleste() as n")))!.n }),
+  );
+  // E-posten åpnes: da er den lest.
+  r.get("/innboks/:id", async (c) => {
+    const id = uuid(c);
+    return c.json(
+      await somBetrodd(bruker(c), async (db) => {
+        await db.query("select faktura.marker_innboks($1, true)", [id]);
+        return (await en(db, "select faktura.admin_innboks_epost($1) as d", [id]))!.d;
+      }),
+    );
+  });
+  r.put("/innboks/:id/lest", async (c) => {
+    const id = uuid(c);
+    const { lest } = z.object({ lest: z.boolean() }).parse(await c.req.json());
+    await somBetrodd(bruker(c), (db) => db.query("select faktura.marker_innboks($1, $2)", [id, lest]));
+    return c.json({ ok: true });
+  });
+  // Hent på nytt (etter en feil, f.eks. når Resend-nøkkelen er byttet).
+  r.post("/innboks/:id/hent", async (c) => {
+    const id = uuid(c);
+    await somBetrodd(bruker(c), (db) => db.query("select faktura.bestill_innboks_henting($1)", [id]));
+    await leggIKo({ type: "innboks-hent", id });
+    return c.json({ ok: true }, 202);
+  });
+  // Vedlegget lastes alltid ned som fil, aldri vist i appen (det kan være hva som helst).
+  r.get("/innboks/:id/vedlegg/:vedlegg", async (c) => {
+    const [id, vedlegg] = [uuid(c), uuid(c, "vedlegg")];
+    const v = await somBetrodd(bruker(c), (db) =>
+      en<{ filnavn: string | null; data: Buffer }>(db, "select filnavn, data from faktura.admin_innboks_vedlegg($1, $2)", [id, vedlegg]),
+    );
+    if (!v) throw new ApiFeil(404, "Fant ikke vedlegget");
+    return new Response(new Uint8Array(v.data), {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-disposition": vedleggshode(v.filnavn),
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "cache-control": "private, no-store",
+      },
+    });
+  });
+  r.delete("/innboks/:id", async (c) => {
+    const id = uuid(c);
+    await somBetrodd(bruker(c), (db) => db.query("select faktura.slett_innboks($1)", [id]));
+    return c.body(null, 204);
+  });
+  return r;
+}

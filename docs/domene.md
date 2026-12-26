@@ -35,9 +35,11 @@ har sertifikat (`CERT_ACTIVE`), og `hosting_sider` hvilken side hvert domene lig
 | `@` | TXT | `hosting-site=hi4-faktura-prod` |
 | `www` | CNAME | `hi4-faktura-prod.web.app` |
 | `app` | CNAME | `hi4-faktura-prod-app.web.app` (sjekk mot `dns_for_domener`) |
+| `@` | MX | `10 receive-euw1.forge.rmta.net` (mottaket i Resend) |
 
-Leverandørens egne A-oppføringer (standardsiden) er slått av. MX-oppføringen gjelder e-post til
-domenet og skal peke til en e-posttjeneste, ikke være `0 .` (se under).
+Leverandørens egne A-oppføringer (standardsiden) er slått av. MX-oppføringen peker til mottaket i
+Resend, så e-post til domenet kommer inn i appen under Plattform → Innboks (se under). Den skal
+ikke være `0 .`.
 
 ### E-post fra domenet (SPF, DKIM og DMARC)
 
@@ -79,6 +81,11 @@ som ikke kan få svar, ser mindre til å stole på. Slå på e-post for domenet 
 en videresending av `post@adminkonsoll.no` til en innboks som leses), så MX-oppføringen peker til
 e-posttjenesten. Drift viser MX-oppføringen for avsenderdomenet ved siden av DKIM og DMARC.
 
+**Status 26.12.2026:** `_dmarc.adminkonsoll.no` har bare oppføringen over, og MX-oppføringen er
+`10 receive-euw1.forge.rmta.net`: Resend tar imot e-posten til domenet. En test-e-post til
+`post@adminkonsoll.no` kom fram til innboksen i Resend. Med webhooken for `email.received` (under)
+kommer den rett inn i appen.
+
 E-postene sendes som hele HTML-dokumenter (språk, tegnsett og emnet som tittel,
 `heltDokument` i `server/src/tjenester.ts`), med en ren tekstdel ved siden av; et løst
 HTML-utdrag gir dårligere poeng i søppelpostfiltrene.
@@ -88,6 +95,44 @@ Når rapportene i et par uker viser at all e-post fra domenet består, skjerpes 
 Det gjelder også e-post som sendes fra en vanlig e-postkonto på domenet: den må ha SPF og DKIM hos
 e-postleverandøren, ellers havner den i søppelposten når regelen skjerpes. Reserveadressen
 `faktura@hi4.no` hører til domenet `hi4.no` og berøres ikke.
+
+### E-post til domenet (Plattform → Innboks)
+
+E-post til `post@adminkonsoll.no` (og andre adresser på domenet) tas imot av Resend (MX-oppføringen
+over) og kommer inn i appen under Plattform → Innboks, som bare plattformadministratorene ser. Det
+gjelder også henvendelsene fra kontaktskjemaet (de sendes til `post@adminkonsoll.no`, med
+avsenderen som svaradresse) og DMARC-rapportene (adressen i `rua`). Slik går det:
+
+1. Resend sender hendelsen `email.received` til webhooken `https://adminkonsoll.no/api/offentlig/resend`
+   (den samme som for e-postsporingen, under). API-et kontrollerer signaturen og lagrer avsenderen,
+   mottakerne og emnet (`motta_innboks_epost`); kommer samme hendelse igjen, lagres den ikke to
+   ganger.
+2. Workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push, én gang per
+   e-post, og henter så innholdet og vedleggene fra Resend (Receiving API). Varselet slås av og på
+   under varslene i Min konto («E-post til plattformens innboks»). Svarer ikke Resend, prøver køen
+   igjen.
+3. I appen vises teksten som den er, og html-en i en sandkasse uten skript, skjemaer og tilgang
+   til appen. Bilder fra nettet vises først når plattformadministratoren ber om det (de kan vise
+   avsenderen at e-posten er åpnet). Vedleggene lastes bare ned som filer.
+
+Det som må være på plass i Resend:
+
+- **Webhooken:** legg til hendelsen `email.received` på webhooken over (Webhooks → webhooken →
+  Events). Signeringsnøkkelen er den samme (`resend-webhook-secret`).
+- **API-nøkkelen:** `resend-api-key` må ha full tilgang (Full access). En nøkkel som bare kan sende
+  (Sending access), kan ikke lese e-posten som kommer inn; da viser innboksen e-posten med avsender
+  og emne og meldingen «Resend-nøkkelen kan bare sende e-post …». Lag en ny nøkkel med full tilgang i
+  Resend, legg den inn i Secret Manager fra Cloud Shell
+  (`read -s N && printf %s "$N" | gcloud secrets versions add resend-api-key --data-file=-`), rull ut
+  workeren på nytt (den leser nøkkelen når den starter), og trykk «Hent på nytt» på e-posten.
+
+Appen svarer aldri selv og sender ikke e-posten videre, så det kan ikke oppstå en løkke av e-post
+fram og tilbake; svar skrives fra et vanlig e-postprogram. Vedlegg på inntil 10 MB lagres (inntil
+25 MB per e-post); større vedlegg står i lista med navn og størrelse og kan hentes i Resend.
+E-posten og vedleggene slettes etter 12 måneder (den daglige jobben, `slett_gammel_innboks`), og
+plattformadministratoren kan slette en e-post før det. Tabellene `innboks` og `innboks_vedlegg`
+(`0132_innboks.sql`) kan ikke leses av API-et direkte, bare gjennom funksjonene, og de for
+plattformadministratorene krever en betrodd forespørsel (`er_betrodd`).
 
 ## Tilbakeadressene hos tjenestene
 
@@ -117,7 +162,8 @@ det ikke har selv, så `/bank/tilbake` blir `/app/bank/tilbake`). På testflaten
 - **Altinn** (systemregisteret, når skattekortene er satt opp): trykk «Oppdater i Altinn» under
   Plattform → Drift, så systemet har tilbakeadressen på domenet.
 - **Resend:** webhooken for e-postsporingen peker til `https://adminkonsoll.no/api/offentlig/resend`
-  (hendelsene `email.delivered`, `email.delivery_delayed`, `email.bounced` og `email.complained`),
+  (hendelsene `email.delivered`, `email.delivery_delayed`, `email.bounced` og `email.complained`, og
+  `email.received` for innboksen, over),
   og signeringsnøkkelen dens ligger i Secret Manager som `resend-webhook-secret`. Den kan stå på
   `adminkonsoll.no` også etter steg 2 (under): nettstedet sender `/api/...` videre til API-et. API-et leser den
   når det starter, så etter en ny nøkkel må det rulles ut på nytt (Utrulling → Run workflow).
