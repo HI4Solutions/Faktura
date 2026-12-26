@@ -440,9 +440,10 @@ export function BankKobling() {
       <h2 style={{ marginTop: 0 }}>Innbetalinger fra banken</h2>
       <p className="dempet liten">
         Appen leser innbetalingene på kontoene du har lagt inn i Admin Konsoll (kontonummeret og Flere kontonumre over), og registrerer
-        betalinger på fakturaene av seg selv, uten KID-avtale med banken. Står fakturanummeret i meldingen, eller stemmer beløpet med det
-        kunden skylder, kobles betalingen til fakturaen. Det du må se over, får du under Innbetalinger. Appen kan bare lese kontoene, ikke
-        flytte penger.
+        betalingene på fakturaene av seg selv, uten KID-avtale med banken: når KID-en stemmer, når fakturanummeret står i meldingen og
+        beløpet eller betaleren også stemmer, og når kunden selv betaler det som gjenstår. Det som nesten stemmer, blir et forslag du
+        bekrefter under Innbetalinger. En innbetaling som ikke passer med noen faktura, blir ikke et forslag. Appen kan bare lese
+        kontoene, ikke flytte penger.
       </p>
       {sok.get("bank") === "ok" && (ny ? ny.tilkoblet : data.tilkoblet) && (
         <div className="melding ok">{ny ? ny.bank : "Banken"} er koblet til. Innbetalingene hentes nå.</div>

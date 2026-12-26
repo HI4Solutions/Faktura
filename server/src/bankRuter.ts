@@ -15,7 +15,7 @@ import { krevMfa } from "./auth.js";
 import { krypter } from "./kryptering.js";
 import { BankFeil, gyldigTil, hentApplikasjon, hentBanker, nokkelFeil, normaliserPem, startAutorisering, velgBank, type BankNokkel } from "./enableBanking.js";
 import { appUrlFra } from "./appadresse.js";
-import { egneKontoer, HENTETIDER, nyState, tilbakeUrl, type BankAppKonfig, type Bankkobling } from "./bank.js";
+import { egneKontoer, HENTETIDER, nyState, rimelig, tilbakeUrl, type BankAppKonfig, type Bankkobling } from "./bank.js";
 import { leggIKo } from "./tjenester.js";
 import { aiPaa } from "./ai.js";
 import { foreslaFaktura } from "./aiInnbetaling.js";
@@ -405,7 +405,8 @@ export function bankRuter() {
   });
 
   // Be AI-en om et forslag for en uavklart innbetaling. Et forslag må bekreftes som før;
-  // finner den ingen faktura, kommer forklaringen tilbake og ingenting endres.
+  // finner den ingen faktura, kommer forklaringen tilbake og ingenting endres. Passer ikke
+  // beløpet, betaleren eller fakturanummeret (rimelig i bank.ts), er forslaget usikkert.
   r.post("/banktransaksjoner/:id/ai", async (c) => {
     if (!aiPaa()) throw new ApiFeil(503, "AI er ikke satt opp");
     const kjor = <X>(fn: (db: Db) => Promise<X>) => somBruker<X>(c.get("bruker").id, fn);
@@ -417,7 +418,7 @@ export function bankRuter() {
     if (t.valuta !== "NOK") throw new ApiFeil(400, "Bare innbetalinger i norske kroner kan registreres på fakturaer");
     const f = await foreslaFaktura(kjor, orgId(c), t);
     if (!f.faktura) return c.json({ transaksjon: null, grunn: f.grunn });
-    const grunn = `AI${f.sikkerhet === "lav" ? " (usikker)" : ""}: ${f.grunn}`;
+    const grunn = `AI${f.sikkerhet === "lav" || !rimelig(t, f.faktura) ? " (usikker)" : ""}: ${f.grunn}`;
     const ny = await kjor((db) => en(db, "select * from faktura.foresla_banktransaksjon($1, $2, $3)", [id(c), f.faktura!.id, grunn]));
     return c.json({ transaksjon: ny, grunn });
   });

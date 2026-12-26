@@ -594,34 +594,38 @@ describe.skipIf(!process.env.DATABASE_URL)("AI i appen", () => {
       }
     });
 
-    it("workeren tar med forslag AI-en er rimelig sikker på", async () => {
+    it("workeren tar med forslag AI-en er rimelig sikker på, når noe også stemmer", async () => {
       (config as any).aiGrense = 1000;
       transaksjoner = [
-        inn("a1", 7000, "HANSEN OLA", "husleie okt storgata"),
+        // En delbetaling fra kunden selv, uten fakturanummer.
+        inn("a1", 7000, "KARI HANSEN", "husleie okt storgata"),
         inn("a2", 450, "Ukjent Person", "lodd"),
         inn("a3", 1999, "FJORDLINE", "transport"),
+        // Et beløp som ikke passer med noen faktura, fra en annen: ikke noe forslag, og AI-en spørres ikke.
+        inn("a4", 7000, "HANSEN OLA", "husleie okt storgata"),
       ];
       const sett: string[] = [];
       modell = (f) => {
         const tekst = tekstIForesporsel(f);
         sett.push(tekst);
         expect(f.kropp.systemInstruction.parts[0].text).toContain("hvilken faktura en innbetaling på bankkontoen gjelder");
-        if (tekst.includes("HANSEN OLA")) {
+        if (tekst.includes("KARI HANSEN")) {
           const nr = tekst.match(/(F\d+): faktura \d+ \| Kari Hansen/)![1];
-          return svar({ faktura: nr, sikkerhet: "hoy", grunn: "Husleie for oktober i Storgata 5, betalt av en i familien." });
+          return svar({ faktura: nr, sikkerhet: "hoy", grunn: "Husleie for oktober i Storgata 5." });
         }
-        if (tekst.includes("Ukjent Person")) return svar({ faktura: null, sikkerhet: "lav", grunn: "Ser ikke ut til å gjelde en faktura." });
         return svar({ faktura: "F1", sikkerhet: "lav", grunn: "Kanskje." });
       };
-      expect(await hentInnbetalinger(org)).toEqual({ nye: 3, koblet: 0, forslag: 1 });
-      expect(sett).toHaveLength(3);
-      const ola = sett.find((t) => t.includes("HANSEN OLA"))!;
-      expect(ola).toContain("Innbetaling: " + dag + ", 7 000,00 kr, fra «HANSEN OLA», melding «husleie okt storgata».");
-      expect(ola).toMatch(/faktura \d+ \| Kari Hansen \| gjenstår 8 000,00 \| forfall \d{4}-\d{2}-\d{2} \| periode 2026-10-01–2026-10-31 \| «Husleie Storgata 5, oktober»/);
-      expect(await rad("a1")).toMatchObject({ status: "forslag", faktura_id: fakturaer[1], grunn: "AI: Husleie for oktober i Storgata 5, betalt av en i familien." });
+      expect(await hentInnbetalinger(org)).toEqual({ nye: 4, koblet: 0, forslag: 1 });
+      expect(sett).toHaveLength(2);
+      const kari = sett.find((t) => t.includes("KARI HANSEN"))!;
+      expect(kari).toContain("Innbetaling: " + dag + ", 7 000,00 kr, fra «KARI HANSEN», melding «husleie okt storgata».");
+      expect(kari).toMatch(/faktura \d+ \| Kari Hansen \| gjenstår 8 000,00 \| forfall \d{4}-\d{2}-\d{2} \| periode 2026-10-01–2026-10-31 \| «Husleie Storgata 5, oktober»/);
+      expect(sett.some((t) => t.includes("Ukjent Person") || t.includes("HANSEN OLA"))).toBe(false);
+      expect(await rad("a1")).toMatchObject({ status: "forslag", faktura_id: fakturaer[1], grunn: "AI: Husleie for oktober i Storgata 5." });
       expect(await rad("a2")).toMatchObject({ status: "uavklart", faktura_id: null, grunn: null });
       expect(await rad("a3")).toMatchObject({ status: "uavklart", faktura_id: null });
-      expect((await bruk()).find((b: any) => b.funksjon === "innbetaling")).toEqual({ funksjon: "innbetaling", antall: 3 });
+      expect(await rad("a4")).toMatchObject({ status: "uavklart", faktura_id: null, grunn: null });
+      expect((await bruk()).find((b: any) => b.funksjon === "innbetaling")).toEqual({ funksjon: "innbetaling", antall: 2 });
 
       // Brukeren bekrefter forslaget som før.
       const a1 = (await rad("a1"))!;
@@ -629,7 +633,7 @@ describe.skipIf(!process.env.DATABASE_URL)("AI i appen", () => {
     });
 
     it("går AI-en galt, blir innbetalingen uavklart, og etter to feil spør workeren ikke mer", async () => {
-      transaksjoner = [inn("b1", 300, "A", "x"), inn("b2", 301, "B", "y"), inn("b3", 302, "C", "z")];
+      transaksjoner = [inn("b1", 300, "KARI HANSEN", "x"), inn("b2", 301, "KARI HANSEN", "y"), inn("b3", 302, "KARI HANSEN", "z")];
       let n = 0;
       modell = () => {
         n++;
@@ -642,7 +646,7 @@ describe.skipIf(!process.env.DATABASE_URL)("AI i appen", () => {
 
     it("AI slått av: workeren spør ikke", async () => {
       expect((await kall("PATCH", `/api/org/${org}`, { ai_aktiv: false })).status).toBe(200);
-      transaksjoner = [inn("c1", 555, "D", "w")];
+      transaksjoner = [inn("c1", 555, "KARI HANSEN", "w")];
       const n = foresporsler.length;
       expect(await hentInnbetalinger(org)).toEqual({ nye: 1, koblet: 0, forslag: 0 });
       expect(foresporsler.length).toBe(n);
@@ -661,6 +665,18 @@ describe.skipIf(!process.env.DATABASE_URL)("AI i appen", () => {
       expect(r.data.grunn).toBe("AI (usikker): Beløpet er nesten det samme som transportfakturaen.");
       expect(r.data.transaksjon).toMatchObject({ id: a3.id, status: "forslag", faktura_id: fakturaer[2] });
       expect((await kall("POST", `/api/org/${org}/banktransaksjoner/${a3.id}/ai`)).data.error).toBe("Innbetalingen er allerede behandlet");
+
+      // AI-en er sikker, men beløpet passer ikke (det gjenstår 1 000,00): forslaget er usikkert.
+      const a4 = (await rad("a4"))!;
+      modell = (f) => {
+        const nr = tekstIForesporsel(f).match(/(F\d+): faktura \d+ \| Kari Hansen/)![1];
+        return svar({ faktura: nr, sikkerhet: "hoy", grunn: "Husleie for oktober, betalt av en i familien." });
+      };
+      const r4 = await kall("POST", `/api/org/${org}/banktransaksjoner/${a4.id}/ai`);
+      expect(r4.data.grunn).toBe("AI (usikker): Husleie for oktober, betalt av en i familien.");
+      expect(r4.data.transaksjon).toMatchObject({ status: "forslag", faktura_id: fakturaer[1] });
+      // Brukeren ba om det: den nye sjekken av forslagene lar det være.
+      expect((await rad("a4"))!.behandlet_av).toBeTruthy();
 
       // Ingen faktura passer: forklaringen kommer tilbake, og ingenting endres.
       const a2 = (await rad("a2"))!;
