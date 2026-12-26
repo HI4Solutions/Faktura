@@ -6,10 +6,23 @@ import { describe, expect, it, beforeAll } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { config } from "../src/config.js";
 import { lagApi } from "../src/api.js";
-import { alle, en, somSystem } from "../src/db.js";
+import { alle, en, somBruker, somSystem } from "../src/db.js";
 import { settKryptering } from "../src/kryptering.js";
 import { lagJwt, nokkelFeil, normaliserPem, oppsummer, settBankFetch, tilInnbetalinger, tilReserverte, velgBank, type Bank, type Innbetaling } from "../src/enableBanking.js";
-import { finnFaktura, fullforBankOkt, hentInnbetalinger, lagBankAdresse, planleggBankhenting, sammeNavn, sisteHentetid, slettBankOkter, type ApenFaktura } from "../src/bank.js";
+import {
+  finnFaktura,
+  fullforBankOkt,
+  hentInnbetalinger,
+  lagBankAdresse,
+  planleggBankhenting,
+  rimelig,
+  sammeNavn,
+  sikkertNavn,
+  sisteHentetid,
+  sjekkForslagene,
+  slettBankOkter,
+  type ApenFaktura,
+} from "../src/bank.js";
 import { settLokalOppgavekjorer, type Oppgave } from "../src/tjenester.js";
 import { fakturaerSomSkalPurres } from "../src/worker.js";
 
@@ -165,12 +178,20 @@ describe("kobling av innbetalinger til fakturaer", () => {
     id: `f${fakturanummer}`,
     fakturanummer,
     kid: null,
+    kunde_id: `k-${kunde}`,
     kunde,
     utestaende,
     forfallsdato: `2026-10-${String(10 + fakturanummer).padStart(2, "0")}`,
     ...ekstra,
   });
-  const apne = [f(1041, "Kari Hansen", 1000), f(1042, "Fjordline Logistikk AS", 2500, { kid: "0100010420" }), f(1043, "Kari Hansen", 1000), f(2026, "Per Olsen", 14500)];
+  // En KID er kundenummeret (6 sifre) og fakturanummeret (7 sifre) med et kontrollsiffer: 14 sifre,
+  // som regel med nuller foran.
+  const apne = [
+    f(1041, "Kari Hansen", 1000),
+    f(1042, "Fjordline Logistikk AS", 2500, { kid: "00100020010424" }),
+    f(1043, "Kari Hansen", 1000),
+    f(2026, "Per Olsen", 14500),
+  ];
   const inn = (belop: number, betaler: string | null, melding: string | null, referanse: string | null = null): Innbetaling => ({
     ekstern_id: "x",
     dato: "2026-10-06",
@@ -191,32 +212,100 @@ describe("kobling av innbetalinger til fakturaer", () => {
     expect(sammeNavn(null, "Kari Hansen")).toBe(false);
   });
 
-  it("KID og fakturanummer registreres med en gang", () => {
-    expect(finnFaktura(inn(2500, "Noen", null, "0100010420"), apne)).toEqual({ status: "koblet", faktura_id: "f1042", grunn: "KID 0100010420" });
+  it("bare et sikkert navn er nok til å registrere på beløpet alene", () => {
+    expect(sikkertNavn("HANSEN KARI", "Kari Hansen")).toBe(true);
+    expect(sikkertNavn("FJORDLINE LOGISTIKK", "Fjordline Logistikk AS")).toBe(true);
+    expect(sikkertNavn("KARI HANSEN", "Kari Marie Hansen")).toBe(true);
+    expect(sikkertNavn("FJORDLINE AS", "Fjordline")).toBe(true);
+    // Ett ord som bare er en del av navnet, kan være mange.
+    expect(sikkertNavn("HANSEN", "Kari Hansen")).toBe(false);
+    expect(sikkertNavn("FJORDLINE", "Fjordline Logistikk AS")).toBe(false);
+    expect(sikkertNavn("Per Olsen", "Kari Hansen")).toBe(false);
+    expect(sikkertNavn(null, "Kari Hansen")).toBe(false);
+  });
+
+  it("KID-en registreres med en gang, også når den står i meldingen", () => {
+    expect(finnFaktura(inn(2500, "Noen", null, "00100020010424"), apne)).toEqual({ status: "koblet", faktura_id: "f1042", grunn: "KID 00100020010424" });
+    // I meldingen, i grupper og uten nullene foran.
+    expect(finnFaktura(inn(2500, "Noen", "KID: 00100020010424"), apne)).toMatchObject({ status: "koblet", faktura_id: "f1042" });
+    expect(finnFaktura(inn(2500, "Noen", "Betaling 0010 0020 0104 24"), apne)).toMatchObject({ status: "koblet", faktura_id: "f1042" });
+    expect(finnFaktura(inn(2500, "Noen", null, "100020010424"), apne)).toMatchObject({ status: "koblet", faktura_id: "f1042" });
+    expect(finnFaktura(inn(1000, "Noen", null, "00100020010424"), apne)).toEqual({ status: "koblet", faktura_id: "f1042", grunn: "KID 00100020010424 (delbetaling)" });
+    expect(finnFaktura(inn(3000, "Noen", null, "00100020010424"), apne)).toMatchObject({ status: "forslag", faktura_id: "f1042" });
+  });
+
+  it("fakturanummeret registreres med en gang sammen med riktig beløp eller fra kunden selv", () => {
     expect(finnFaktura(inn(1000, "Ukjent", "Faktura 1041"), apne)).toEqual({ status: "koblet", faktura_id: "f1041", grunn: "Fakturanummer 1041 i meldingen" });
-    // Delbetaling med «nr» foran tallet.
-    expect(finnFaktura(inn(400, "Ukjent", "fakt.nr 1043"), apne)).toEqual({ status: "koblet", faktura_id: "f1043", grunn: "Fakturanummer 1043 i meldingen (delbetaling)" });
-    // Delbetaling uten merke, men fra kunden.
-    expect(finnFaktura(inn(400, "HANSEN KARI", "1043"), apne).status).toBe("koblet");
+    // Riktig beløp, uten «faktura» foran.
+    expect(finnFaktura(inn(14500, "Ukjent", "2026"), apne)).toEqual({ status: "koblet", faktura_id: "f2026", grunn: "Fakturanummer 2026 i meldingen" });
+    // Delbetaling fra kunden selv.
+    expect(finnFaktura(inn(400, "HANSEN KARI", "1043"), apne)).toEqual({ status: "koblet", faktura_id: "f1043", grunn: "Fakturanummer 1043 i meldingen (delbetaling)" });
+    expect(finnFaktura(inn(400, "HANSEN KARI", "Fakturanr.: 1043"), apne)).toMatchObject({ status: "koblet", faktura_id: "f1043" });
   });
 
-  it("et tall som bare ligner et fakturanummer, blir et forslag", () => {
-    // «2026» er et årstall her: beløpet og betaleren stemmer ikke.
-    expect(finnFaktura(inn(9000, "Fjordline Logistikk", "Husleie oktober 2026"), apne)).toEqual({
+  it("riktig beløp fra kunden selv registreres med en gang, på den eldste ubetalte", () => {
+    expect(finnFaktura(inn(1000, "KARI HANSEN", "Husleie"), apne)).toEqual({ status: "koblet", faktura_id: "f1041", grunn: "Samme beløp og betaler (den eldste av 2 ubetalte)" });
+    expect(finnFaktura(inn(2500, "FJORDLINE LOGISTIKK AS", "Betaling"), apne)).toEqual({ status: "koblet", faktura_id: "f1042", grunn: "Samme beløp og betaler" });
+    // To kunder med samme navn: ikke sikkert hvem det er.
+    const navnebror = [...apne, f(1044, "Kari Hansen", 1000, { kunde_id: "k-kari-2" })];
+    expect(finnFaktura(inn(1000, "KARI HANSEN", null), navnebror)).toEqual({ status: "forslag", faktura_id: "f1041", grunn: "Samme beløp og betaler (den eldste av 3 ubetalte)" });
+  });
+
+  it("det som nesten stemmer, blir et forslag", () => {
+    // «faktura» foran, men et lavere beløp fra en annen: kanskje en delbetaling.
+    expect(finnFaktura(inn(400, "Ukjent", "fakt.nr 1043"), apne)).toEqual({
       status: "forslag",
-      faktura_id: "f2026",
-      grunn: "Fakturanummer 2026 i meldingen, men beløpet er 9 000,00 av 14 500,00",
+      faktura_id: "f1043",
+      grunn: "Fakturanummer 1043 i meldingen, men beløpet er 400,00 av 1 000,00",
     });
+    // Høyere enn det som gjenstår.
     expect(finnFaktura(inn(3000, "Fjordline", "Faktura 1042"), apne)).toMatchObject({ status: "forslag", faktura_id: "f1042" });
+    // Riktig beløp på bare én faktura, fra en annen.
+    expect(finnFaktura(inn(2500, "Noen andre", null), apne)).toEqual({ status: "forslag", faktura_id: "f1042", grunn: "Samme beløp" });
+    // Riktig beløp fra en som kan være kunden, men navnet er ikke sikkert nok.
+    expect(finnFaktura(inn(2500, "FJORDLINE", "Betaling"), apne)).toEqual({ status: "forslag", faktura_id: "f1042", grunn: "Samme beløp og betaler" });
+    // Flere fakturaer passer: ingen gjetning, men grunnen sier hvilke.
     expect(finnFaktura(inn(2000, null, "Faktura 1041 og 1043"), apne)).toEqual({ status: "uavklart", grunn: "Kan gjelde fakturaene 1041, 1043" });
+    expect(finnFaktura(inn(1000, "Noen andre", null), apne)).toEqual({ status: "uavklart", grunn: "Samme beløp som fakturaene 1041, 1043" });
   });
 
-  it("samme beløp og betaler gir forslag om den eldste fakturaen", () => {
-    expect(finnFaktura(inn(1000, "KARI HANSEN", "Husleie"), apne)).toEqual({ status: "forslag", faktura_id: "f1041", grunn: "Samme beløp og betaler (den eldste av 2 ubetalte)" });
-    expect(finnFaktura(inn(2500, "Noen andre", null), apne)).toEqual({ status: "forslag", faktura_id: "f1042", grunn: "Samme beløp" });
-    // Samme beløp på flere fakturaer og ukjent betaler: ingen gjetning.
-    expect(finnFaktura(inn(1000, "Noen andre", null), apne)).toEqual({ status: "uavklart", grunn: null });
+  it("et tall eller beløp som ikke passer med noen faktura, blir ikke et forslag", () => {
+    // «2026» er et årstall her: verken beløpet eller betaleren stemmer.
+    expect(finnFaktura(inn(9000, "Fjordline Logistikk", "Husleie oktober 2026"), apne)).toEqual({ status: "uavklart", grunn: null });
+    // «nr» alene er noe annet enn et fakturanummer.
+    expect(finnFaktura(inn(500, "Forsikring AS", "Skade nr 2026"), apne)).toEqual({ status: "uavklart", grunn: null });
+    expect(finnFaktura(inn(500, "Noen", "Kundenr 1041"), apne)).toEqual({ status: "uavklart", grunn: null });
+    expect(finnFaktura(inn(12345, "Leverandør AS", "Kreditnota 77"), apne)).toEqual({ status: "uavklart", grunn: null });
     expect(finnFaktura(inn(123, "Kari Hansen", null), apne)).toEqual({ status: "uavklart", grunn: null });
+  });
+
+  it("korte tall og datoer i meldingen er ikke nok", () => {
+    const sma = [f(2, "Per Olsen", 2500), f(5, "Ola Nordmann", 2500)];
+    // «Leilighet 2» er ikke faktura 2: riktig beløp fra Ola går til fakturaen hans.
+    expect(finnFaktura(inn(2500, "OLA NORDMANN", "Leilighet 2"), sma)).toEqual({ status: "koblet", faktura_id: "f5", grunn: "Samme beløp og betaler" });
+    expect(finnFaktura(inn(2500, "Noen", "Leilighet 2"), sma.slice(0, 1))).toEqual({ status: "forslag", faktura_id: "f2", grunn: "Samme beløp" });
+    // Fra kunden, men et lavere beløp: bare et forslag.
+    expect(finnFaktura(inn(400, "PER OLSEN", "Leilighet 2"), sma)).toEqual({
+      status: "forslag",
+      faktura_id: "f2",
+      grunn: "Fakturanummer 2 i meldingen, men beløpet er 400,00 av 2 500,00",
+    });
+    // Med «faktura» foran teller også et kort tall.
+    expect(finnFaktura(inn(2500, "Noen", "Faktura 2"), sma)).toEqual({ status: "koblet", faktura_id: "f2", grunn: "Fakturanummer 2 i meldingen" });
+    // En dato er ikke et fakturanummer.
+    expect(finnFaktura(inn(2500, "Noen", "Betalt 05.02.2026"), sma)).toEqual({ status: "uavklart", grunn: "Samme beløp som fakturaene 2, 5" });
+  });
+
+  it("et AI-forslag tas bare med når beløpet, betaleren eller fakturanummeret stemmer", () => {
+    const per = apne[3]; // faktura 2026 til Per Olsen, 14 500 gjenstår
+    expect(rimelig(inn(14500, "Noen", null), per)).toBe(true);
+    expect(rimelig(inn(4000, "OLSEN PER", "Delbetaling"), per)).toBe(true);
+    expect(rimelig(inn(4000, "Noen", "Faktura 2026"), per)).toBe(true);
+    // Et tall uten «faktura» foran, eller ingenting som stemmer: en gjetning.
+    expect(rimelig(inn(4000, "Noen", "Husleie oktober 2026"), per)).toBe(false);
+    expect(rimelig(inn(300, "Leverandør AS", "Refusjon"), per)).toBe(false);
+    // Aldri mer enn det som gjenstår.
+    expect(rimelig(inn(20000, "Per Olsen", "Faktura 2026"), per)).toBe(false);
   });
 });
 
@@ -378,11 +467,12 @@ describe.skipIf(!process.env.DATABASE_URL)("innbetalinger fra banken", () => {
       !k.sti.includes("k-drift")
         ? json(500, { message: "Feil konto" })
         : k.sti.includes("continuation_key=side-2")
-          ? json(200, { transactions: [inn("t3", 1000, "KARI HANSEN")] })
+          ? json(200, { transactions: [inn("t3", 1000, "OLA NORDMANN")] })
           : json(200, {
               transactions: [
                 inn("t1", 1000, "HANSEN KARI", "Faktura 1"),
-                inn("t2", 2500, "FJORDLINE LOGISTIKK AS", "Betaling"),
+                // Riktig beløp fra «Fjordline»: kanskje kunden, men navnet er ikke sikkert nok.
+                inn("t2", 2500, "FJORDLINE", "Betaling"),
                 inn("t4", 99, "Ukjent"),
                 { entry_reference: "t5", transaction_amount: { amount: "500.00", currency: "NOK" }, credit_debit_indicator: "DBIT", status: "BOOK", booking_date: dag },
                 // Reservert, ikke bokført i banken ennå: lagres for seg, ikke som innbetaling.
@@ -415,7 +505,7 @@ describe.skipIf(!process.env.DATABASE_URL)("innbetalinger fra banken", () => {
     expect(t.map((x: any) => [x.ekstern_id, x.konto, x.status, x.faktura_id && Object.entries(fakturaer).find(([, id]) => id === x.faktura_id)![0], x.grunn])).toEqual([
       ["t4", "86011117947", "uavklart", null, null],
       ["t1", "86011117947", "koblet", "1", "Fakturanummer 1 i meldingen"],
-      ["t3", "86011117947", "forslag", "3", "Samme beløp og betaler"],
+      ["t3", "86011117947", "forslag", "3", "Samme beløp"],
       ["t2", "86011117947", "forslag", "2", "Samme beløp og betaler"],
     ]);
     expect(await status(1)).toBe("betalt");
@@ -891,5 +981,105 @@ describe.skipIf(!process.env.DATABASE_URL)("innbetalinger fra banken", () => {
     expect((await api("POST", `/api/org/${org}/bank/koblinger`, { bank: "DNB", psu_type: "business" })).status).toBe(409);
     // Innbetalingene og betalingene står igjen.
     expect((await api("GET", `/api/org/${org}/banktransaksjoner?status=alle`)).data.transaksjoner).toHaveLength(9);
+  });
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("forslagene sjekkes på nytt ved hver henting", () => {
+  const app = lagApi();
+  const eier = "Bearer test:uid-bank-forslag:forslag-bank@server.test:mfa";
+  const dag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
+  let org: string;
+  let bruker: string;
+  const nr: Record<number, string> = {};
+  const api = async (m: string, sti: string, k?: unknown) => {
+    const r = await app.request(sti, { method: m, headers: { authorization: eier, "content-type": "application/json" }, body: k === undefined ? undefined : JSON.stringify(k) });
+    return { status: r.status, data: (r.headers.get("content-type") ?? "").includes("json") ? ((await r.json()) as any) : null };
+  };
+  const status = async (n: number) => (await api("GET", `/api/org/${org}/fakturaer/${nr[n]}`)).data.status;
+  // En innbetaling i dag, uavklart eller med et forslag appen laget av seg selv (slik reglene var før).
+  const innbetaling = async (ekstern: string, belop: number, betaler: string, melding: string, forslag?: [number, string]) =>
+    (await somSystem((db) =>
+      en<{ id: string }>(
+        db,
+        `insert into faktura.banktransaksjoner (org_id, konto, ekstern_id, dato, belop, betaler, melding, status, faktura_id, grunn)
+         values ($1, '86011117947', $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+        [org, ekstern, dag, belop, betaler, melding, forslag ? "forslag" : "uavklart", forslag ? nr[forslag[0]] : null, forslag?.[1] ?? null],
+      ),
+    ))!.id;
+  const tilstand = () =>
+    somSystem((db) =>
+      alle(
+        db,
+        `select t.ekstern_id, t.status, f.fakturanummer, t.grunn, t.behandlet_av is not null as av_bruker
+           from faktura.banktransaksjoner t left join faktura.fakturaer f on f.id = t.faktura_id
+          where t.org_id = $1 order by t.ekstern_id`,
+        [org],
+      ),
+    );
+
+  beforeAll(async () => {
+    org = (await api("POST", "/api/organisasjoner", { navn: "Forslag Test AS", orgnr: "916000006" })).data.id;
+    expect((await api("PATCH", `/api/org/${org}`, { kontonr: "86011117947", mva_registrert: true })).status).toBe(200);
+    bruker = (await api("GET", "/api/meg")).data.bruker.id;
+    const kari = (await api("POST", `/api/org/${org}/kunder`, { navn: "Kari Hansen", type: "person", epost: "kari@forslag.test" })).data.id;
+    const fjord = (await api("POST", `/api/org/${org}/kunder`, { navn: "Fjordline Logistikk AS", epost: "faktura@forslag.test" })).data.id;
+    const per = (await api("POST", `/api/org/${org}/kunder`, { navn: "Per Olsen", type: "person", epost: "per@forslag.test" })).data.id;
+    for (const [kunde, pris] of [[kari, 800], [fjord, 2000], [per, 800], [kari, 800]] as const) {
+      const f = (await api("POST", `/api/org/${org}/fakturaer`, { kunde_id: kunde, linjer: [{ beskrivelse: "Husleie", antall: 1, enhet: "mnd", enhetspris: pris, mva_sats: 25 }] })).data;
+      const u = await api("POST", `/api/org/${org}/fakturaer/${f.id}/utsted`, { send_epost: false });
+      expect(u.status).toBe(200);
+      nr[u.data.fakturanummer] = f.id;
+    }
+    expect(Object.keys(nr)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("det som er sikkert nå, registreres, og det som ikke passer, blir uavklart", async () => {
+    // Riktig beløp fra kunden selv ble bare et forslag med de gamle reglene.
+    await innbetaling("a", 1000, "KARI HANSEN", "Husleie", [1, "Samme beløp og betaler (den eldste av 2 ubetalte)"]);
+    // Et tall i meldingen som bare ligner et fakturanummer.
+    await innbetaling("b", 700, "OLA NORDMANN", "Leilighet 2", [2, "Fakturanummer 2 i meldingen, men beløpet er 700,00 av 2 500,00"]);
+    // AI-forslag: ett der ingenting stemmer, og ett fra kunden selv.
+    await innbetaling("c", 300, "LEVERANDØR AS", "Refusjon", [3, "AI: Kanskje Per Olsen."]);
+    await innbetaling("d", 400, "PER OLSEN", "Delbetaling", [3, "AI: Per Olsen betaler en del av faktura 3."]);
+    // Riktig beløp, men navnet er ikke sikkert nok: fortsatt et forslag.
+    await innbetaling("e", 2500, "FJORDLINE", "Betaling", [2, "Samme beløp og betaler"]);
+    // Brukeren ba selv AI-en om et forslag: det røres ikke.
+    const f = await innbetaling("f", 50, "NOEN", "Kaffe");
+    await somBruker(bruker, (db) => db.query("select faktura.foresla_banktransaksjon($1, $2, $3)", [f, nr[2], "AI (usikker): Kanskje faktura 2."]));
+    // Kari har betalt to ganger: den andre går til den neste fakturaen hennes.
+    await innbetaling("g", 1000, "KARI HANSEN", "Husleie", [1, "Samme beløp og betaler (den eldste av 2 ubetalte)"]);
+
+    expect(await sjekkForslagene(org)).toBe(2);
+    expect(await tilstand()).toEqual([
+      { ekstern_id: "a", status: "koblet", fakturanummer: 1, grunn: "Samme beløp og betaler (den eldste av 2 ubetalte)", av_bruker: false },
+      { ekstern_id: "b", status: "uavklart", fakturanummer: null, grunn: null, av_bruker: false },
+      { ekstern_id: "c", status: "uavklart", fakturanummer: null, grunn: null, av_bruker: false },
+      { ekstern_id: "d", status: "forslag", fakturanummer: 3, grunn: "AI: Per Olsen betaler en del av faktura 3.", av_bruker: false },
+      { ekstern_id: "e", status: "forslag", fakturanummer: 2, grunn: "Samme beløp og betaler", av_bruker: false },
+      { ekstern_id: "f", status: "forslag", fakturanummer: 2, grunn: "AI (usikker): Kanskje faktura 2.", av_bruker: true },
+      { ekstern_id: "g", status: "koblet", fakturanummer: 4, grunn: "Samme beløp og betaler", av_bruker: false },
+    ]);
+    expect([await status(1), await status(2), await status(3), await status(4)]).toEqual(["betalt", "utstedt", "utstedt", "betalt"]);
+    const betalinger = await somSystem((db) =>
+      alle(db, "select f.fakturanummer, b.kilde, b.belop from faktura.betalinger b join faktura.fakturaer f on f.id = b.faktura_id where b.org_id = $1 order by 1", [org]),
+    );
+    expect(betalinger).toEqual([
+      { fakturanummer: 1, kilde: "bank", belop: 1000 },
+      { fakturanummer: 4, kilde: "bank", belop: 1000 },
+    ]);
+
+    // Neste gang: ingenting nytt.
+    const for_ = await tilstand();
+    expect(await sjekkForslagene(org)).toBe(0);
+    expect(await tilstand()).toEqual(for_);
+
+    // Fakturaen ble betalt på en annen måte: forslaget passer ikke lenger. Det brukeren ba om, står.
+    expect((await api("POST", `/api/org/${org}/fakturaer/${nr[2]}/betalinger`, { belop: 2500, dato: dag })).status).toBe(200);
+    expect(await sjekkForslagene(org)).toBe(0);
+    expect((await tilstand()).filter((x: any) => "def".includes(x.ekstern_id)).map((x: any) => [x.ekstern_id, x.status, x.fakturanummer])).toEqual([
+      ["d", "forslag", 3],
+      ["e", "uavklart", null],
+      ["f", "forslag", 2],
+    ]);
   });
 });

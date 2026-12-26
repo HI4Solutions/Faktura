@@ -196,10 +196,14 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   og ved «Hent nå», aldri fra de faste hentetidene. Innbetalinger som bare er reservert i banken
   (ikke bokført ennå; DNB bokfører innbetalinger fra andre banker gjerne morgenen etter, derfor
   er den første hentetiden kl. 07), registreres ikke, men lagres for seg (`reserverte_innbetalinger`,
-  se under). Innbetalingene kobles
-  til fakturaer: KID eller fakturanummer i meldingen
-  registreres med en gang (`koble_banktransaksjon`), samme beløp og betaler blir forslag,
-  resten uavklart. Uten KID-avtale med banken. Innbetalinger fra før startdatoen
+  se under). Innbetalingene kobles til fakturaer (`finnFaktura`): KID-en (også i meldingen),
+  fakturanummeret i meldingen med riktig beløp eller fra kunden selv, og riktig beløp fra kunden
+  selv (sikkert navn, på den eldste ubetalte) registreres med en gang (`koble_banktransaksjon`);
+  det som nesten stemmer, blir forslag, og resten uavklart. Et tall eller beløp som ikke passer
+  med noen faktura, blir ikke et forslag. Forslagene appen har laget, sjekkes på nytt ved hver
+  henting (`sjekkForslagene`): det som nå er sikkert, registreres, og det som ikke lenger passer,
+  blir uavklart; forslag brukeren selv ba AI-en om (`behandlet_av`, 0134), røres ikke. Uten
+  KID-avtale med banken. Innbetalinger fra før startdatoen
   (`organisasjoner.bank_fra`, som standard dagen organisasjonen ble opprettet) hentes ikke,
   og `rydd_banktransaksjoner` fjerner de som er hentet (automatisk registrerte angres)
 - `bankkoblinger`: én rad per bank (f.eks. DNB og Storebrand) på samme applikasjon, med egen
@@ -238,8 +242,10 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   sammen med kundene og produktene (med korte id-er, så modellen bare kan velge fra
   registrene), og svaret (JSON etter et fast skjema) sjekkes før skjemaet fylles ut; ingenting
   lagres. Innbetalinger reglene ikke fant noen faktura for, får et forslag fra Gemini når den
-  er rimelig sikker (`foresla_banktransaksjon`); forslag registreres aldri uten at en person
-  bekrefter. AI-assistenten (knappen på alle sider; man velger å snakke eller skrive) tar
+  er rimelig sikker og beløpet, betaleren eller fakturanummeret også stemmer (`rimelig` i
+  `bank.ts`; passer ingen faktura, spørres den ikke). Brukeren kan be om et forslag selv
+  (`foresla_banktransaksjon`); et som ikke passer, vises da som usikkert. Forslag registreres
+  aldri uten at en person bekrefter. AI-assistenten (knappen på alle sider; man velger å snakke eller skrive) tar
   kommandoer som tekst: Gemini velger handling og fyller ut feltene, serveren slår opp og
   svarer (betalinger, utestående, hvem som jobber og er borte, vakter, timer, feriedager), og
   alt som endrer noe (sende faktura eller utkast, registrere betaling, purre; melde fravær og

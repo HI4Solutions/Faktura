@@ -2,8 +2,9 @@
 // noen: for eksempel «husleie okt» betalt av en annen enn kunden, et beløp som ikke stemmer
 // helt, eller en melding uten fakturanummer. Gemini ser innbetalingen, de ubetalte
 // fakturaene (med linjene) og hvem betaleren har betalt for før. Svaret blir bare et forslag
-// som en person bekrefter; workeren tar med forslag modellen er rimelig sikker på, og
-// brukeren kan be om et forslag selv for hver uavklarte innbetaling.
+// som en person bekrefter. Workeren tar med forslag modellen er rimelig sikker på, når også
+// beløpet, betaleren eller fakturanummeret stemmer (rimelig i bank.ts). Brukeren kan be om et
+// forslag selv for hver uavklarte innbetaling.
 import { alle, type Db } from "./db.js";
 import { enLinje, generer, medKvote, type Skjema } from "./ai.js";
 import { kr } from "./regler.js";

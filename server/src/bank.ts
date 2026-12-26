@@ -1,13 +1,18 @@
 // Innbetalinger fra organisasjonens bankkontoer (Enable Banking): bare kontoene som er lagt
 // inn i Admin Konsoll. Workeren henter nye transaksjoner på faste tider (HENTETIDER), lagrer
-// innbetalingene og kobler dem til fakturaene:
+// innbetalingene og kobler dem til fakturaene (finnFaktura):
 //
-//   KID, eller fakturanummeret i meldingen sammen med riktig beløp, riktig betaler eller
-//   ordet «faktura»/«nr»: registreres som betaling med en gang.
-//   Samme beløp og betaler (eller bare samme beløp på én faktura): forslag som brukeren
-//   bekrefter.
-//   Resten: AI-en (Gemini, se aiInnbetaling.ts) foreslår fakturaen når den er rimelig
-//   sikker. Ellers uavklart, og brukeren velger faktura selv eller ignorerer den.
+//   Registreres som betaling med en gang: KID-en (også i meldingen), fakturanummeret i
+//   meldingen sammen med riktig beløp eller fra kunden selv (da også en delbetaling), og
+//   riktig beløp fra kunden selv (samme navn; den eldste ubetalte når kunden har flere).
+//   Forslag som brukeren bekrefter: det som nesten stemmer (fakturanummeret med «faktura»
+//   foran, men et lavere beløp fra en annen; riktig beløp på bare én faktura, fra en annen;
+//   et beløp som er høyere enn det som gjenstår).
+//   Resten: AI-en (Gemini, se aiInnbetaling.ts) foreslår fakturaen når den er rimelig sikker
+//   og noe i innbetalingen også stemmer med fakturaen (rimelig). Ellers uavklart, og brukeren
+//   velger faktura selv eller ignorerer den. Et tall eller beløp som ikke passer med noen
+//   faktura, blir altså ikke et forslag. Forslagene appen har laget, sjekkes på nytt ved hver
+//   henting (sjekkForslagene).
 //
 // Applikasjonen hos Enable Banking og den krypterte nøkkelen ligger i faktura.integrasjoner
 // (type 'bank'); bare workeren kan dekryptere nøkkelen. Hver bank (DNB, Storebrand …) har
@@ -247,7 +252,15 @@ async function bankAppUansett(db: Db, orgId: string): Promise<{ nokkel: BankNokk
 // Kobling av innbetalinger til fakturaer
 // ---------------------------------------------------------------------------
 
-export type ApenFaktura = { id: string; fakturanummer: number; kid: string | null; kunde: string; utestaende: number; forfallsdato: string };
+export type ApenFaktura = {
+  id: string;
+  fakturanummer: number;
+  kid: string | null;
+  kunde_id: string;
+  kunde: string;
+  utestaende: number;
+  forfallsdato: string;
+};
 export type Treff = { status: "koblet" | "forslag" | "uavklart"; faktura_id?: string; grunn: string | null };
 
 const STOPPORD = new Set(["as", "asa", "ans", "da", "ba", "sa", "enk", "nuf", "ltd", "ab", "og"]);
@@ -266,64 +279,124 @@ export function sammeNavn(a: string | null, b: string | null): boolean {
   return [...kort].every((o) => lang.has(o));
 }
 
-// Tall i teksten, med om det står «faktura», «nr» e.l. rett foran.
-function tallITekst(tekst: string): { tall: string; merket: boolean }[] {
-  return [...tekst.matchAll(/(?<!\d)(\d{1,12})(?!\d)/g)].map((m) => ({
-    tall: m[1].replace(/^0+(?=\d)/, ""),
-    merket: /(faktura|fakt|fa|invoice|inv|nr|no|#)\.?\s*:?\s*$/i.test(tekst.slice(Math.max(0, m.index! - 12), m.index)),
-  }));
+// Sikkert nok til å registrere en betaling på beløpet og navnet alene: navnene er like (uten AS
+// o.l.), eller det korteste har minst to ord som begge finnes i det andre. «Hansen» alene kan være
+// mange.
+export function sikkertNavn(a: string | null, b: string | null): boolean {
+  const x = navneord(a);
+  const y = navneord(b);
+  if (!x.size || !y.size) return false;
+  const [kort, lang] = x.size <= y.size ? [x, y] : [y, x];
+  return [...kort].every((o) => lang.has(o)) && (kort.size >= 2 || kort.size === lang.size);
+}
+
+// «faktura», «fakt.», «fa», «invoice» eller «inv» rett foran tallet, gjerne med «nr», «nummer» eller
+// «#» etter. Ikke «nr» alene: «ordre nr», «kundenr» og «leilighet nr» er noe annet.
+const MERKE = /(?:^|[^\p{L}\d])(?:faktura|fakt|fa|invoice|inv)\.?\s*(?:nr|no|nummer|number|#)?\.?\s*[:#]?\s*$/iu;
+
+// Tallene i teksten (uten nuller foran), med om det står «faktura» e.l. foran: rett foran, eller
+// foran en liste («faktura 1041, 1043 og 1044»). Datoer og desimaltall («12.10.2026», «12/10»,
+// «1500.00») er ikke fakturanumre.
+function tallITekst(tekst: string): { tall: string; merket: boolean; slutt: number }[] {
+  const ut: { tall: string; merket: boolean; slutt: number }[] = [];
+  for (const m of tekst.matchAll(/(?<!\d|\d[./])(\d{1,12})(?!\d|[./]\d)/g)) {
+    const forrige = ut.at(-1);
+    const iListe = forrige?.merket === true && /^\s*(?:[,&+]|og)\s*$/i.test(tekst.slice(forrige.slutt, m.index));
+    ut.push({ tall: m[1].replace(/^0+(?=\d)/, ""), merket: iListe || MERKE.test(tekst.slice(0, m.index)), slutt: m.index + m[0].length });
+  }
+  return ut;
+}
+
+// Sifrene i teksten, også der mellomrom, punktum eller bindestrek deler dem (en KID skrives ofte i
+// grupper), uten nuller foran: en KID er 14 sifre og begynner som regel med 0, og ikke alle
+// banker tar med nullene.
+function sifferITekst(tekst: string): Set<string> {
+  const s = new Set<string>();
+  for (const x of [tekst, tekst.replace(/[\s.-]/g, "")]) for (const m of x.matchAll(/\d+/g)) s.add(m[0].replace(/^0+(?=\d)/, ""));
+  return s;
 }
 
 const like = (a: number, b: number) => Math.abs(a - b) < 0.005;
+const tekstIInnbetaling = (t: Pick<Innbetaling, "melding" | "referanse">) => [t.melding, t.referanse].filter(Boolean).join(" ");
+// Fakturanumrene i en grunn: de fem første, og hvor mange til.
+function nummerliste(f: { fakturanummer: number }[]): string {
+  const n = f.map((x) => x.fakturanummer).sort((a, b) => a - b);
+  return n.length > 5 ? `${n.slice(0, 5).join(", ")} og ${n.length - 5} til` : n.join(", ");
+}
 
 export function finnFaktura(t: Innbetaling, apne: ApenFaktura[]): Treff {
-  const tekst = [t.melding, t.referanse].filter(Boolean).join(" ");
-  const kidRef = (t.referanse ?? "").replace(/\s/g, "");
+  const tekst = tekstIInnbetaling(t);
   const tall = tallITekst(tekst);
 
   // KID: entydig, registreres når beløpet ikke er for høyt.
-  const viaKid = apne.filter((f) => f.kid && (f.kid === kidRef || tall.some((x) => x.tall === f.kid)));
+  const siffer = sifferITekst(tekst);
+  const viaKid = apne.filter((f) => {
+    const kid = f.kid?.replace(/^0+(?=\d)/, "");
+    return !!kid && kid.length >= 6 && siffer.has(kid);
+  });
   if (viaKid.length === 1) {
     const f = viaKid[0];
     if (t.belop <= f.utestaende + 0.005) return { status: "koblet", faktura_id: f.id, grunn: `KID ${f.kid}${t.belop < f.utestaende - 0.005 ? " (delbetaling)" : ""}` };
     return { status: "forslag", faktura_id: f.id, grunn: `KID ${f.kid}, men beløpet er høyere enn det som gjenstår (${kr(f.utestaende)})` };
   }
 
-  // Fakturanummer i meldingen.
-  const viaNummer = apne.filter((f) => tall.some((x) => x.tall === String(f.fakturanummer)));
+  // Fakturanummeret i meldingen. Et tall kan være noe annet (et årstall, en leilighet, et antall):
+  // det teller bare når det står «faktura» e.l. foran, når betaleren er kunden, eller når beløpet
+  // stemmer og tallet ikke er kort (et tall under 100 uten «faktura» foran kan være hva som helst).
+  const viaNummer = apne
+    .map((f) => {
+      const her = tall.filter((x) => x.tall === String(f.fakturanummer));
+      const merket = her.some((x) => x.merket);
+      return { f, her: her.length > 0, merket, kort: !merket && f.fakturanummer < 100, belop: like(t.belop, f.utestaende), betaler: sammeNavn(t.betaler, f.kunde) };
+    })
+    .filter((x) => x.her && (x.merket || x.betaler || (x.belop && !x.kort)));
   if (viaNummer.length === 1) {
-    const f = viaNummer[0];
-    const merket = tall.some((x) => x.tall === String(f.fakturanummer) && x.merket);
+    const { f, kort, belop, betaler } = viaNummer[0];
     const grunn = `Fakturanummer ${f.fakturanummer} i meldingen`;
     if (t.belop > f.utestaende + 0.005) return { status: "forslag", faktura_id: f.id, grunn: `${grunn}, men beløpet er høyere enn det som gjenstår (${kr(f.utestaende)})` };
-    // Et tall i meldingen kan være noe annet (et årstall, en leilighet): da må også beløpet
-    // eller betaleren stemme, eller det må stå «faktura»/«nr» foran.
-    if (like(t.belop, f.utestaende) || sammeNavn(t.betaler, f.kunde) || merket)
-      return { status: "koblet", faktura_id: f.id, grunn: t.belop < f.utestaende - 0.005 ? `${grunn} (delbetaling)` : grunn };
+    if (belop) return { status: "koblet", faktura_id: f.id, grunn };
+    if (betaler && !kort) return { status: "koblet", faktura_id: f.id, grunn: `${grunn} (delbetaling)` };
+    // «faktura» foran, eller et kort tall, og et lavere beløp: kanskje en delbetaling.
     return { status: "forslag", faktura_id: f.id, grunn: `${grunn}, men beløpet er ${kr(t.belop)} av ${kr(f.utestaende)}` };
   }
-  if (viaNummer.length > 1) {
-    return { status: "uavklart", grunn: `Kan gjelde fakturaene ${viaNummer.map((f) => f.fakturanummer).join(", ")}` };
-  }
+  if (viaNummer.length > 1) return { status: "uavklart", grunn: `Kan gjelde fakturaene ${nummerliste(viaNummer.map((x) => x.f))}` };
 
-  // Samme beløp og betaler (den eldste ubetalte), eller bare samme beløp på én faktura.
+  // Samme beløp som det som gjenstår. Fra kunden selv (sikkert navn, og bare den kunden): registreres
+  // på den eldste ubetalte. Ellers et forslag når betaleren kan være kunden, eller når bare én
+  // faktura har beløpet.
   const sammeBelop = apne.filter((f) => like(f.utestaende, t.belop));
-  const sammeBetaler = sammeBelop.filter((f) => sammeNavn(t.betaler, f.kunde));
-  const kandidater = sammeBetaler.length ? sammeBetaler : sammeBelop.length === 1 ? sammeBelop : [];
+  const fraKunden = sammeBelop.filter((f) => sammeNavn(t.betaler, f.kunde));
+  const kandidater = fraKunden.length ? fraKunden : sammeBelop.length === 1 ? sammeBelop : [];
   if (kandidater.length) {
     const eldste = [...kandidater].sort((a, b) => (a.forfallsdato ?? "").localeCompare(b.forfallsdato ?? "") || a.fakturanummer - b.fakturanummer)[0];
-    const grunn = sammeBetaler.length
-      ? `Samme beløp og betaler${kandidater.length > 1 ? ` (den eldste av ${kandidater.length} ubetalte)` : ""}`
-      : "Samme beløp";
-    return { status: "forslag", faktura_id: eldste.id, grunn };
+    if (!fraKunden.length) return { status: "forslag", faktura_id: eldste.id, grunn: "Samme beløp" };
+    const sikker = new Set(fraKunden.map((f) => f.kunde_id)).size === 1 && sikkertNavn(t.betaler, eldste.kunde);
+    const grunn = `Samme beløp og betaler${kandidater.length > 1 ? ` (den eldste av ${kandidater.length} ubetalte)` : ""}`;
+    return { status: sikker ? "koblet" : "forslag", faktura_id: eldste.id, grunn };
   }
+  if (sammeBelop.length > 1) return { status: "uavklart", grunn: `Samme beløp som fakturaene ${nummerliste(sammeBelop)}` };
   return { status: "uavklart", grunn: null };
+}
+
+// Kan innbetalingen gjelde fakturaen? For forslagene fra AI-en: beløpet er ikke høyere enn det som
+// gjenstår, og beløpet, betaleren eller fakturanummeret (med «faktura» foran) stemmer. Uten noe av
+// det er det en gjetning, og da blir det ikke noe forslag av seg selv.
+export function rimelig(
+  t: Pick<Innbetaling, "belop" | "betaler" | "melding" | "referanse">,
+  f: { fakturanummer: number; kunde: string; utestaende: number },
+): boolean {
+  if (t.belop > f.utestaende + 0.005) return false;
+  return (
+    like(t.belop, f.utestaende) ||
+    sammeNavn(t.betaler, f.kunde) ||
+    tallITekst(tekstIInnbetaling(t)).some((x) => x.merket && x.tall === String(f.fakturanummer))
+  );
 }
 
 export const apneFakturaer = (db: Db, orgId: string) =>
   alle<ApenFaktura>(
     db,
-    `select f.id, f.fakturanummer, f.kid, coalesce(f.kunde ->> 'navn', k.navn) as kunde, f.forfallsdato,
+    `select f.id, f.fakturanummer, f.kid, f.kunde_id, coalesce(f.kunde ->> 'navn', k.navn) as kunde, f.forfallsdato,
             f.sum_inkl_mva - f.kreditert_belop - f.betalt_belop as utestaende
        from faktura.fakturaer f join faktura.kunder k on k.id = f.kunde_id
       where f.org_id = $1 and f.type = 'faktura' and f.status = 'utstedt'
@@ -364,7 +437,8 @@ async function lagreOgKoble(orgId: string, kontonummer: string, t: Innbetaling, 
   if (!ny) return;
   r.nye++;
   if (t.valuta !== "NOK") return;
-  let treff = finnFaktura(t, await somSystem((db) => apneFakturaer(db, orgId)));
+  const apne = await somSystem((db) => apneFakturaer(db, orgId));
+  let treff = finnFaktura(t, apne);
   if (treff.status === "koblet") {
     try {
       await somSystem((db) => db.query("select faktura.koble_banktransaksjon($1, $2, $3)", [ny.id, treff.faktura_id, treff.grunn]));
@@ -375,7 +449,8 @@ async function lagreOgKoble(orgId: string, kontonummer: string, t: Innbetaling, 
       treff.status = "forslag";
     }
   }
-  if (treff.status === "uavklart" && ai.igjen > 0) treff = await medAi(orgId, ny.id, t, treff, ai);
+  // AI-en spørres bare når en av fakturaene kan passe (rimelig): ellers blir det ikke noe forslag uansett.
+  if (treff.status === "uavklart" && ai.igjen > 0 && apne.some((f) => rimelig(t, f))) treff = await medAi(orgId, ny.id, t, treff, ai);
   if (treff.status === "forslag") r.forslag++;
   await somSystem((db) =>
     db.query("update faktura.banktransaksjoner set status = $2, faktura_id = $3, grunn = $4 where id = $1", [
@@ -387,20 +462,76 @@ async function lagreOgKoble(orgId: string, kontonummer: string, t: Innbetaling, 
   );
 }
 
-// Reglene fant ingen faktura: et forslag fra AI-en når den er rimelig sikker (alltid
-// bare et forslag som brukeren bekrefter). Går det galt, blir innbetalingen uavklart.
+// Reglene fant ingen faktura: et forslag fra AI-en når den er rimelig sikker og noe i
+// innbetalingen også stemmer med fakturaen (rimelig). Alltid bare et forslag som brukeren
+// bekrefter. Ellers, eller går det galt, blir innbetalingen uavklart.
 async function medAi(orgId: string, id: string, t: Innbetaling, treff: Treff, ai: AiBudsjett): Promise<Treff> {
   ai.igjen--;
   try {
     const f = await foreslaFaktura(somSystem, orgId, { id, ...t });
     ai.feil = 0;
-    if (f.faktura && f.sikkerhet !== "lav") return { status: "forslag", faktura_id: f.faktura.id, grunn: `AI: ${f.grunn}` };
+    if (f.faktura && f.sikkerhet !== "lav" && rimelig(t, f.faktura)) return { status: "forslag", faktura_id: f.faktura.id, grunn: `AI: ${f.grunn}` };
   } catch (e) {
     // Kvoten for måneden er brukt opp: ikke flere forsøk denne gangen.
     if ((e as { status?: number }).status === 429 || ++ai.feil >= 2) ai.igjen = 0;
     logg("WARNING", "AI-forslaget for innbetalingen feilet", { org_id: orgId, id, feil: (e as Error).message });
   }
   return treff;
+}
+
+// Forslagene appen har laget av seg selv (ikke rørt av noen), sjekkes på nytt ved hver henting
+// mot fakturaene slik de er nå: det reglene nå er sikre på, registreres; et forslag som ikke
+// lenger passer (fakturaen er betalt, eller forslaget ble laget med de gamle, løsere reglene),
+// blir uavklart; og et AI-forslag beholdes så lenge det er rimelig. Forslag brukeren selv har
+// bedt AI-en om (behandlet_av, 0134), røres ikke. Gir hvor mange som ble registrert.
+export async function sjekkForslagene(orgId: string): Promise<number> {
+  const [forslag, forst] = await somSystem(
+    async (db) =>
+      [
+        await alle<Innbetaling & { id: string; faktura_id: string | null; grunn: string | null }>(
+          db,
+          `select id, ekstern_id, dato, belop, valuta, betaler, betaler_konto, melding, referanse, faktura_id, grunn
+             from faktura.banktransaksjoner
+            where org_id = $1 and status = 'forslag' and behandlet_av is null and valuta = 'NOK'
+            order by dato, opprettet`,
+          [orgId],
+        ),
+        await apneFakturaer(db, orgId),
+      ] as const,
+  );
+  let apne = forst;
+  let registrert = 0;
+  for (const t of forslag) {
+    let treff = finnFaktura(t, apne);
+    if (treff.status === "uavklart" && t.grunn?.startsWith("AI")) {
+      const f = apne.find((x) => x.id === t.faktura_id);
+      if (f && rimelig(t, f)) continue;
+    }
+    if (treff.status === "koblet") {
+      try {
+        await somSystem((db) => db.query("select faktura.koble_banktransaksjon($1, $2, $3)", [t.id, treff.faktura_id, treff.grunn]));
+        registrert++;
+        // Det som gjenstår på fakturaen, er endret.
+        apne = await somSystem((db) => apneFakturaer(db, orgId));
+        continue;
+      } catch (e) {
+        logg("WARNING", "Kunne ikke registrere innbetalingen automatisk", { org_id: orgId, id: t.id, feil: (e as Error).message });
+        treff = { ...treff, status: "forslag" };
+      }
+    }
+    if (treff.status === "forslag" && treff.faktura_id === t.faktura_id && treff.grunn === t.grunn) continue;
+    // Bare om ingen har rørt den i mellomtiden.
+    await somSystem((db) =>
+      db.query("update faktura.banktransaksjoner set status = $2, faktura_id = $3, grunn = $4 where id = $1 and status = 'forslag' and behandlet_av is null", [
+        t.id,
+        treff.status,
+        treff.status === "forslag" ? treff.faktura_id : null,
+        treff.grunn,
+      ]),
+    );
+  }
+  if (registrert) logg("INFO", "Forslag registrert ved ny sjekk", { org_id: orgId, antall: registrert });
+  return registrert;
 }
 
 // Neste henting fra kontoene starter her, uten å røre resten av koblingen: en fornyelse
@@ -526,6 +657,9 @@ export async function hentInnbetalinger(orgId: string, valg: { koblingId?: strin
   } catch (e) {
     logg("ERROR", "Kunne ikke rydde gamle innbetalinger", { org_id: orgId, feil: (e as Error).message });
   }
+  // Forslagene fra før sjekkes mot fakturaene slik de er nå, før de nye innbetalingene kobles:
+  // da får de eldste innbetalingene de eldste fakturaene.
+  await sjekkForslagene(orgId).catch((e) => logg("WARNING", "Kunne ikke sjekke forslagene på nytt", { org_id: orgId, feil: (e as Error).message }));
 
   for (const k of koblinger) {
     const kontoer = (k.kontoer ?? []).filter((x) => egne.has(x.kontonr));

@@ -105,6 +105,8 @@ select test.feiler(format($$select faktura.foresla_banktransaksjon(%L, %L, 'AI: 
 select test.feiler(format($$select faktura.foresla_banktransaksjon(%L, %L, 'AI: test')$$, :'t1', :'fremmed'), 'FA404');
 select test.er((select status from faktura.foresla_banktransaksjon(:'t1', :'f1', 'AI: Husleie for oktober fra en i familien')), 'forslag', 'forslaget');
 select test.er((select grunn from faktura.banktransaksjoner where id = :'t1'), 'AI: Husleie for oktober fra en i familien', 'med grunnen');
+-- Med hvem som ba om det (0134): den nye sjekken av forslagene lar det være.
+select test.er((select behandlet_av = :'u'::uuid and behandlet is not null from faktura.banktransaksjoner where id = :'t1'), true, 'med hvem som ba om forslaget');
 select test.er((select status from faktura.fakturaer where id = :'f1'), 'utstedt', 'ikke registrert før det er bekreftet');
 select test.feiler(format($$select faktura.foresla_banktransaksjon(%L, %L, 'AI: igjen')$$, :'t1', :'f1'), 'FA409');
 select test.er((select status from faktura.koble_banktransaksjon(:'t1', :'f1')), 'koblet', 'bekreftet');
