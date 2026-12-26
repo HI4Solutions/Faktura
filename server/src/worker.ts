@@ -326,8 +326,9 @@ export async function gjenta() {
     logg("ERROR", "EHF-oppslag feilet", { feil: (e as Error).message });
   }
 
-  // Skattekort fra Skatteetaten den 1., 10. og 20. i måneden: endringene siden sist (og de ansatte
-  // som mangler skattekortet for året).
+  // Skattekort fra Skatteetaten den 1., 10. og 20. i måneden, og tre dager før lønnsdagen når
+  // lønnskjøringen ikke er godkjent: endringene siden sist (og de ansatte som mangler skattekortet
+  // for året).
   try {
     await planleggDagligSkattekort();
   } catch (e) {

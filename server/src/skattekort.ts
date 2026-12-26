@@ -4,8 +4,9 @@
 // fra hovedarbeidsgiver (eller biarbeidsgiver) som skattekortet lønnskjøringen bruker.
 //
 //   Når tilgangen er godkjent, og når appen ber om det: alle de ansatte (eller de valgte).
-//   Den 1., 10. og 20. i måneden: endringene siden sist, de som ikke har skattekortet for året
-//   fra Skatteetaten, og de som ikke er hentet på en uke.
+//   Den 1., 10. og 20. i måneden, og tre dager før lønnsdagen når lønnskjøringen ikke er
+//   godkjent: endringene siden sist, de som ikke har skattekortet for året fra Skatteetaten, og
+//   de som ikke er hentet på en uke.
 //
 // Tokenet gjelder systembrukeren organisasjonen har godkjent i Altinn (altinn.ts). Bestillingen
 // gir en referanse, og svaret hentes med den (204 til det er klart, minst 2 sekunder mellom
@@ -578,13 +579,30 @@ export async function registrerAltinnSystem(): Promise<{ ok: boolean; resultat?:
 // så ingen går tapt mellom dem.
 const SKATTEKORTDAGER = [1, 10, 20];
 
-// Fra den daglige jobben: den 1., 10. og 20. i måneden endringene for organisasjonene med godkjent
-// tilgang (og lønn slått på). Oppgaven har daglig: true fra da det gikk hver dag. dato: i dag i
-// norsk tid (i testene en annen).
+// Fra den daglige jobben: endringene for organisasjonene med godkjent tilgang (og lønn slått på)
+// den 1., 10. og 20. i måneden, og tre dager før lønnsdagen for en lønnskjøring som ikke er
+// godkjent, så nye skattekort kommer med i lønnen. Før lønnsdagen bare når de ikke er lagt i kø
+// siden tre dager før (skattekort_henting.planlagt, 0133): én gang, og blir den morgenen hoppet
+// over, en av de neste fram til lønnsdagen. Oppgaven har daglig: true fra da det gikk hver dag.
+// dato: i dag i norsk tid (i testene en annen).
 export async function planleggDagligSkattekort(dato = iDag()): Promise<number> {
-  if (!SKATTEKORTDAGER.includes(Number(dato.slice(8, 10)))) return 0;
+  const fast = SKATTEKORTDAGER.includes(Number(dato.slice(8, 10)));
   const rader = await somSystem((db) =>
-    alle<{ org_id: string }>(db, "select org_id from faktura.skattekort_tilgang where status = 'godkjent' and faktura.har_funksjon(org_id, 'lonn')"),
+    alle<{ org_id: string }>(
+      db,
+      `insert into faktura.skattekort_henting (org_id, planlagt)
+       select t.org_id, $1::date from faktura.skattekort_tilgang t
+         left join faktura.skattekort_henting h on h.org_id = t.org_id
+        where t.status = 'godkjent' and faktura.har_funksjon(t.org_id, 'lonn')
+          and ($2::boolean
+               or exists (select 1 from faktura.lonnskjoringer k
+                           where k.org_id = t.org_id and k.status = 'utkast'
+                             and $1::date between k.utbetalingsdato - 3 and k.utbetalingsdato
+                             and (h.planlagt is null or h.planlagt < k.utbetalingsdato - 3)))
+       on conflict (org_id) do update set planlagt = excluded.planlagt
+       returning org_id`,
+      [dato, fast],
+    ),
   );
   for (const r of rader) await leggIKo({ type: "skattekort-hent", org_id: r.org_id, daglig: true, kilde: "automatisk" });
   return rader.length;

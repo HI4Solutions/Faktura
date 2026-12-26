@@ -165,7 +165,7 @@ function SkattekortKobling() {
         <>
           <p className="dempet">
             Hent skattekortene til de ansatte rett fra Skatteetaten. Du gir {d.systemnavn} tilgang i Altinn én gang; deretter hentes skattekortet når en ansatt
-            legges inn med fødselsnummer, og endringene den 1., 10. og 20. i måneden. Lønnskjøringen bruker dem av seg selv.
+            legges inn med fødselsnummer, og endringene den 1., 10. og 20. i måneden og tre dager før lønnsdagen. Lønnskjøringen bruker dem av seg selv.
           </p>
           <p className="liten dempet">
             Daglig leder, eller en som har tilgangsstyring for {org?.navn} i Altinn, godkjenner tilgangen (tilgangspakken «Lønn»). Du kan sende lenken til dem.
@@ -242,7 +242,8 @@ function SkattekortKobling() {
       {t?.status === "godkjent" && (
         <>
           <p>
-            <span className="merke merke-ok">Koblet til</span> Skattekortene hentes når en ansatt legges inn med fødselsnummer, og endringene den 1., 10. og 20. i måneden.
+            <span className="merke merke-ok">Koblet til</span> Skattekortene hentes når en ansatt legges inn med fødselsnummer, og endringene den 1., 10. og 20. i
+            måneden og tre dager før lønnsdagen.
           </p>
           <div className="admin-tellinger">
             <span>

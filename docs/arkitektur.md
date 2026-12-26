@@ -1470,7 +1470,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   organisasjonen har kjørt lønn de siste tre månedene, har ansatte i arbeid og ikke har slått det av
   (`lonn_oppsett.auto_kjoring`), med varsel til eier og administrator; regner ut utkastene som ikke
   er regnet ut det siste døgnet; minner på kjøringen som ikke er godkjent tre dager før lønnsdagen
-  (én gang, `paaminnet`; trekkpåleggene hentes samme morgen fra kl. 06); og rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
+  (én gang, `paaminnet`; trekkpåleggene og endringene i skattekortene hentes samme morgen); og
+  rydder endringene alle utkastene har sett (`rydd_lonn_endringer`).
   Kjøringen viser når den sist ble regnet ut, og timene i måneden som er levert og ikke godkjent
   (eller ført og ikke levert). En kjøring regnes alltid ut på nytt når den godkjennes
 - `skattekort_tilgang`, `altinn_system` og skattekortet på `ansatte` (`0068_skattekort_fra_skatteetaten.sql`,
@@ -1491,7 +1492,10 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   den ansatte er merket slik (`biarbeidsgiver`, regnes om når valget endres). Uten skattekort
   trekkes 50 %, uten trekkplikt er det frikort uten beløpsgrense. Den 1., 10. og 20. i måneden
   hentes endringene, og de som mangler skattekortet for året (eller ikke er hentet på en uke); et
-  skattekort for et tidligere år erstatter aldri et nyere
+  skattekort for et tidligere år erstatter aldri et nyere. Endringene hentes også tre dager før
+  lønnsdagen for en lønnskjøring som ikke er godkjent (`skattekort_henting.planlagt`,
+  `0133_skattekort_for_lonnsdagen.sql`: én gang, og blir morgenen hoppet over, en av de neste
+  fram til lønnsdagen)
 - Rapportmodulen (`0070_rapportmodul.sql`, `server/src/rapportmodul.ts`, siden «Rapporter»):
   én side for rapportene fra alle modulene, med en fane per modul (Faktura, Personal, Lønn og
   de som kommer) og Utsending. Hver modul melder inn rapportene sine (`Rapportdef` i

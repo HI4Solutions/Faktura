@@ -251,6 +251,20 @@ describe.skipIf(!process.env.DATABASE_URL)("skattekort fra Skatteetaten", () => 
     return kjort;
   };
   const tilgang = () => somSystem((db) => en(db, "select * from faktura.skattekort_tilgang where org_id = $1", [org]));
+  // Planleggingen fra den daglige jobben den dagen: hvor mange oppgaver denne organisasjonen fikk
+  // (databasen deles med de andre testene, og oppgavene deres fjernes). sistPlanlagt: dagen
+  // endringene sist ble lagt i kø.
+  const planlagt = async (dato: string) => {
+    const mine = () => ko.filter((o) => o.type === "skattekort-hent" && (o as any).org_id === org).length;
+    const foer = mine();
+    await planleggDagligSkattekort(dato);
+    for (let i = ko.length - 1; i >= 0; i--) if (ko[i].type === "skattekort-hent" && (ko[i] as any).org_id !== org) ko.splice(i, 1);
+    return mine() - foer;
+  };
+  const sistPlanlagt = (dato: string) =>
+    somSystem((db) =>
+      db.query("insert into faktura.skattekort_henting (org_id, planlagt) values ($1, $2) on conflict (org_id) do update set planlagt = excluded.planlagt", [org, dato]),
+    );
   const ansatt = (id: string) =>
     somSystem((db) =>
       en(
@@ -477,15 +491,12 @@ describe.skipIf(!process.env.DATABASE_URL)("skattekort fra Skatteetaten", () => 
         ? // Endringer: Ola har fått frikort; et nummer som ikke er ansatt her, hoppes over.
           json(200, skattesvar(kort("13830197340", [{ trekkode: "LOENN_FRA_HOVEDARBEIDSGIVER", frikort: { frikortbeloep: 65000 } }]), kort("13820499748", [])))
         : json(200, skattesvar({ arbeidstakeridentifikator: "24880199664", resultatForSkattekort: "ikkeSkattekort", inntektsaar: String(iAar) }));
-    // Bare den 1., 10. og 20. i måneden (datoen i norsk tid).
-    const lagt = ko.length;
-    for (const dato of ["2027-01-02", "2027-01-09", "2027-01-11", "2027-01-19", "2027-01-21", "2027-01-31"]) expect(await planleggDagligSkattekort(dato)).toBe(0);
-    expect(ko).toHaveLength(lagt);
-    for (const dato of ["2027-01-01", "2027-01-20"]) expect(await planleggDagligSkattekort(dato)).toBeGreaterThanOrEqual(1);
+    // Den 1., 10. og 20. i måneden (datoen i norsk tid); uten en lønnskjøring ikke de andre dagene.
     ko.length = 0;
-    expect(await planleggDagligSkattekort("2027-01-10")).toBeGreaterThanOrEqual(1);
-    // Bare denne organisasjonen (databasen deles med de andre testene).
-    for (let i = ko.length - 1; i >= 0; i--) if ((ko[i] as any).org_id !== org) ko.splice(i, 1);
+    for (const dato of ["2027-01-02", "2027-01-09", "2027-01-11", "2027-01-19", "2027-01-21", "2027-01-31"]) expect(await planlagt(dato)).toBe(0);
+    for (const dato of ["2027-01-01", "2027-01-20"]) expect(await planlagt(dato)).toBe(1);
+    ko.length = 0;
+    expect(await planlagt("2027-01-10")).toBe(1);
     expect(ko).toMatchObject([{ type: "skattekort-hent", daglig: true, kilde: "automatisk" }]);
     await kjor(["skattekort-hent"]);
     ko.length = 0;
@@ -496,6 +507,29 @@ describe.skipIf(!process.env.DATABASE_URL)("skattekort fra Skatteetaten", () => 
     expect(await ansatt(ansatte.Ola)).toMatchObject({ skattekort: "frikort", skatt_frikort: 65000, skatt_tabell: null, skattekort_kilde: "skatteetaten" });
     // Uten skattekort hos Skatteetaten: ingen (det trekkes 50 %).
     expect(await ansatt(ansatte.Kari)).toMatchObject({ skattekort: null, skatt_prosent: null, skattekort_kilde: "skatteetaten", skattekort_resultat: "ikkeSkattekort", skattekort_trekk: null });
+  });
+
+  it("tre dager før lønnsdagen: endringene når lønnskjøringen ikke er godkjent, én gang, og en morgen som ble hoppet over, tas igjen fram til lønnsdagen", async () => {
+    // Lønnen for februar utbetales fredag 26.2.; endringene ble sist lagt i kø 20.2.
+    const k = await api("POST", `/api/org/${org}/lonn/kjoringer`, { periode: "2027-02", utbetalingsdato: "2027-02-26" });
+    expect(k.status, JSON.stringify(k.data)).toBe(201);
+    ko.length = 0;
+    await sistPlanlagt("2027-02-20");
+    expect(await planlagt("2027-02-22")).toBe(0);
+    expect(await planlagt("2027-02-23")).toBe(1); // tre dager før
+    expect(ko).toMatchObject([{ type: "skattekort-hent", org_id: org, daglig: true, kilde: "automatisk" }]);
+    expect(await planlagt("2027-02-24")).toBe(0); // lagt i kø 23.2.
+    expect(await planlagt("2027-02-26")).toBe(0);
+    // Den daglige jobben stod 23.2.: tas igjen fram til lønnsdagen, ikke etter.
+    await sistPlanlagt("2027-02-20");
+    expect(await planlagt("2027-02-27")).toBe(0);
+    expect(await planlagt("2027-02-25")).toBe(1);
+    // Uten lønnskjøringen: ikke før 1.3.
+    expect((await api("DELETE", `/api/org/${org}/lonn/kjoringer/${k.data.id}`)).status).toBe(204);
+    await sistPlanlagt("2027-02-20");
+    expect(await planlagt("2027-02-23")).toBe(0);
+    expect(await planlagt("2027-03-01")).toBe(1);
+    ko.length = 0;
   });
 
   it("et svar som ikke er klart, hentes i en ny oppgave; et svar for et tidligere år lagres ikke", async () => {
