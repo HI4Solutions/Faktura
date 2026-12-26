@@ -1046,6 +1046,8 @@ describe.skipIf(!process.env.DATABASE_URL)("forslagene sjekkes på nytt ved hver
     // Brukeren ba selv AI-en om et forslag: det røres ikke.
     const f = await innbetaling("f", 50, "NOEN", "Kaffe");
     await somBruker(bruker, (db) => db.query("select faktura.foresla_banktransaksjon($1, $2, $3)", [f, nr[2], "AI (usikker): Kanskje faktura 2."]));
+    // Det samme fra før 0134, uten hvem som ba om det: «AI (usikker)» lager bare knappen i appen.
+    await innbetaling("h", 60, "NOEN ANDRE", "Kaker", [3, "AI (usikker): Kanskje faktura 3."]);
     // Kari har betalt to ganger: den andre går til den neste fakturaen hennes.
     await innbetaling("g", 1000, "KARI HANSEN", "Husleie", [1, "Samme beløp og betaler (den eldste av 2 ubetalte)"]);
 
@@ -1058,6 +1060,7 @@ describe.skipIf(!process.env.DATABASE_URL)("forslagene sjekkes på nytt ved hver
       { ekstern_id: "e", status: "forslag", fakturanummer: 2, grunn: "Samme beløp og betaler", av_bruker: false },
       { ekstern_id: "f", status: "forslag", fakturanummer: 2, grunn: "AI (usikker): Kanskje faktura 2.", av_bruker: true },
       { ekstern_id: "g", status: "koblet", fakturanummer: 4, grunn: "Samme beløp og betaler", av_bruker: false },
+      { ekstern_id: "h", status: "forslag", fakturanummer: 3, grunn: "AI (usikker): Kanskje faktura 3.", av_bruker: false },
     ]);
     expect([await status(1), await status(2), await status(3), await status(4)]).toEqual(["betalt", "utstedt", "utstedt", "betalt"]);
     const betalinger = await somSystem((db) =>

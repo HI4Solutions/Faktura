@@ -483,7 +483,8 @@ async function medAi(orgId: string, id: string, t: Innbetaling, treff: Treff, ai
 // mot fakturaene slik de er nå: det reglene nå er sikre på, registreres; et forslag som ikke
 // lenger passer (fakturaen er betalt, eller forslaget ble laget med de gamle, løsere reglene),
 // blir uavklart; og et AI-forslag beholdes så lenge det er rimelig. Forslag brukeren selv har
-// bedt AI-en om (behandlet_av, 0134), røres ikke. Gir hvor mange som ble registrert.
+// bedt AI-en om, røres ikke: de har behandlet_av (0134), og de fra før har «AI (usikker)», som bare
+// «Foreslå med AI» i appen lager. Gir hvor mange som ble registrert.
 export async function sjekkForslagene(orgId: string): Promise<number> {
   const [forslag, forst] = await somSystem(
     async (db) =>
@@ -493,6 +494,7 @@ export async function sjekkForslagene(orgId: string): Promise<number> {
           `select id, ekstern_id, dato, belop, valuta, betaler, betaler_konto, melding, referanse, faktura_id, grunn
              from faktura.banktransaksjoner
             where org_id = $1 and status = 'forslag' and behandlet_av is null and valuta = 'NOK'
+              and coalesce(grunn, '') not like 'AI (usikker)%'
             order by dato, opprettet`,
           [orgId],
         ),
