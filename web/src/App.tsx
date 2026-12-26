@@ -498,7 +498,9 @@ function Ramme() {
   // Bunnmenyen: Oversikt, snarveiene og «Meny» (de ansatte har sine egne punkter). Modulene i den
   // velges i menyarket når det er flere enn det er plass til.
   const [bunnValg, settBunnValg] = useBunnValg(org?.id);
-  const snarvei = ansatt ? [] : snarveier(moduler, bunnValg, !!org && visFaktura && kanSkrive(org));
+  // Ny faktura: plussen blant snarveiene (når Faktura har dem) og knappen øverst i docken på iPhone Duo.
+  const nyFaktura = !ansatt && !!org && visFaktura && kanSkrive(org);
+  const snarvei = ansatt ? [] : snarveier(moduler, bunnValg, nyFaktura);
   const bunnmoduler = moduler.filter((m) => m.id !== "oversikt");
   const velgBareModuler = snarvei.some((s) => s.type === "modul") && bunnmoduler.length > snarvei.length;
   // Nye beskjeder som ikke står på en snarvei, gir en prikk på «Meny».
@@ -651,6 +653,7 @@ function Ramme() {
         visArk={settArk}
         menyAktiv={ark === "meny" || !iBunnmenyen}
         menyNye={prikkPaaMeny ? (nyInnboks ? `Meny (${nyeBeskjeder + nyInnboks} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
+        nyFaktura={nyFaktura}
       />
       <Menyark
         ark={ark}

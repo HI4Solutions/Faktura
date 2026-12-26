@@ -2408,6 +2408,7 @@ table.bemanning { width: max-content; min-width: 100%; border-collapse: separate
    iPhone Duo, den ytre skjermen (sammenbrettet): iOS legger Dynamic Island, statuslinjen og
    fanelinjene til appene i en kolonne til høyre (Apples «Designing for iPhone Duo»). Åpnet fra
    hjemskjermen står hovedmenyen der, loddrett under klokken (docken), i stedet for bunnmenyen.
+   Øverst i docken står, som i andre apper der, tilbake til forrige side og «Ny faktura».
    Skriptet øverst i index.html setter data-dock på <html> når vinduet er slik; begge menyene
    lages av de samme dataene (hovedmeny.tsx), og CSS velger hvilken som vises. Kolonnen har
    fargen til stripa bak statuslinjen på andre iPhoner (#statuslinje), så klokken synes (hvit med
@@ -2418,15 +2419,35 @@ table.bemanning { width: max-content; min-width: 100%; border-collapse: separate
 :root { --dock-width: max(84px, env(safe-area-inset-right)); }
 .side-dock {
   position: fixed; top: 0; bottom: 0; right: 0; z-index: 30; width: var(--dock-width);
-  flex-direction: column; align-items: center; justify-content: center;
+  flex-direction: column; align-items: center; gap: 12px;
   padding-top: max(26dvh, calc(env(safe-area-inset-top) + .75rem));
   padding-bottom: max(.75rem, calc(env(safe-area-inset-bottom) + .5rem));
   background: var(--meny-bg);
 }
-/* Fanene i en pille som ruller når de er for mange (hovedmeny.tsx ruller fram den man er på). */
+/* Øverst tilbake og «Ny faktura»: runde knapper like brede som pillen. Plassen til tilbake-knappen
+   står også uten den (.dock-plass), så knappene og fanene ikke flytter seg. */
+.dock-topp { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; }
+.dock-knapp, .dock-plass { width: 62px; height: 62px; flex: none; }
+.dock-knapp {
+  display: grid; place-items: center; min-height: 0; padding: 0;
+  border: 1px solid var(--kant); border-radius: 50%; background: var(--flate); box-shadow: none;
+  color: var(--tekst); font: inherit; text-decoration: none;
+  transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent;
+}
+.dock-knapp svg { stroke-width: 2.2; }
+/* «Ny faktura» er tonet, og fylt med aksentfargen når man er der (som fanene). */
+.dock-knapp.ny { color: var(--aksent); background: var(--aksent-lys); }
+.dock-knapp.ny.active { color: var(--aksent-tekst); background: var(--aksent); }
+/* Kanten fra button:hover blir ikke med (den henger igjen etter et trykk på iPhone). */
+button.dock-knapp:hover:not(:disabled) { border-color: var(--kant); }
+@media (hover: hover) {
+  .dock-knapp:not(.ny):hover { background: var(--flate-2); }
+}
+/* Fanene i en pille midt i plassen under knappene. Er fanene for mange, krymper pillen og ruller
+   (hovedmeny.tsx ruller fram den man er på). */
 .side-dock ul {
-  display: flex; flex-direction: column; gap: 4px; max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: none; margin: 0; padding: 6px; list-style: none;
+  display: flex; flex-direction: column; gap: 4px; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none; margin: auto 0; padding: 6px; list-style: none;
   border-radius: 28px; border: 1px solid var(--kant); background: var(--flate);
 }
 .dock-item {
@@ -2437,8 +2458,7 @@ table.bemanning { width: max-content; min-width: 100%; border-collapse: separate
 @media (hover: hover) {
   .dock-item:not(.aktiv):hover, button.dock-item:not(.aktiv):hover:not(:disabled) { color: var(--tekst); background: var(--flate-2); text-decoration: none; }
 }
-/* Ny faktura (plussen) er tonet; fanen man er på, er fylt med aksentfargen. */
-.dock-item.ny { color: var(--aksent); background: var(--aksent-lys); }
+/* Fanen man er på, er fylt med aksentfargen. */
 .dock-item.aktiv { color: var(--aksent-tekst); background: var(--aksent); }
 .dock-item.aktiv svg { stroke-width: 2.2; }
 .side-dock .ulest-tall { position: absolute; top: -6px; left: calc(100% - 9px); box-shadow: 0 0 0 2px var(--flate); }

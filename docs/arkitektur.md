@@ -807,11 +807,18 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   menyene lages av de samme dataene, og CSS velger hvilken som vises. Docken har bare ikonene
   (navnet er skjult tekst og `title`), fanen man er på er fylt med aksentfargen, og er fanene for
   mange, ruller lista, og fanen man er på rulles fram i den (med `scrollTop`, ikke
-  `scrollIntoView`, så siden står stille). Kolonnen har fargen til stripa bak statuslinjen, så
+  `scrollIntoView`, så siden står stille). Øverst i docken står, som i andre apper der, en rund
+  knapp tilbake til forrige side og «Ny faktura» (for dem som kan lage fakturaer; i docken står
+  plussen ikke blant fanene). Tilbake-knappen kommer bare når det er en side i appen å gå tilbake
+  til: React Router teller sidene i `history.state` (`idx`), så den kommer ikke etter en
+  videresending (sider som erstattes) eller når man kommer tilbake fra banken eller ID-porten.
+  Plassen til den står også uten den, så knappene og fanene ikke flytter seg under fingeren, og
+  fanene står i en pille midt i plassen under. Kolonnen har fargen til stripa bak statuslinjen, så
   klokken synes; toppfeltet, innholdet, bannerne, AI-knappen og arkene holder seg til venstre for
   den, og den skrives ikke ut. Testet i Chromium med Playwright (`web/test/dokk.test.mjs`,
   `npm test` i `web/` og i CI): docken på 466 × 678 med det trygge området 84 px fra høyre
-  (`Emulation.setSafeAreaInsetsOverride`) og `navigator.standalone`, og bunnmenyen i Safari
+  (`Emulation.setSafeAreaInsetsOverride`) og `navigator.standalone`, tilbake-knappen (også etter
+  en videresending) og «Ny faktura», og bunnmenyen i Safari
   (382 × 618), liggende, på den indre skjermen (669 × 902), på iPhone 17 Pro (402 × 812) og med to
   vinduer side om side (385 × 609). Ikke prøvd på en ekte iPhone Duo ennå: holder iOS nettapper
   utenfor kolonnen, blir siden for smal, og bunnmenyen står som før.

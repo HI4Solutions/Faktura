@@ -1,10 +1,11 @@
 // Hovedmenyen på mobil: bunnmenyen nederst og, på den ytre skjermen på iPhone Duo, docken i
 // kolonnen til høyre, under klokken. Begge lages av de samme dataene (Oversikt, snarveiene eller de
 // ansattes punkter, og «Meny»), og CSS velger hvilken som vises: docken når skriptet i index.html
-// har satt data-dock på <html> (styles.css, «iPhone Duo»). Snarveiene og arkene: meny.tsx.
+// har satt data-dock på <html> (styles.css, «iPhone Duo»). Øverst i docken står, som i andre apper
+// der, en knapp tilbake til forrige side og «Ny faktura». Snarveiene og arkene: meny.tsx.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Link, NavLink } from "react-router-dom";
-import { IkonMeny, IkonOversikt, IkonPluss } from "./ikoner";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { IkonMeny, IkonOversikt, IkonPluss, IkonVenstre } from "./ikoner";
 import { UlesteTall, nye, type MenyIkon, type Modul, type Snarvei } from "./meny";
 
 // Et punkt de ansatte har i menyen (de har sine egne i stedet for snarveiene).
@@ -24,6 +25,8 @@ type Props = {
   menyAktiv: boolean;
   // Nye beskjeder eller e-poster som ikke står på en snarvei: navnet på «Meny» med tallet, og en prikk.
   menyNye?: string;
+  // Brukeren kan lage fakturaer: «Ny faktura» øverst i docken (i bunnmenyen er plussen en snarvei).
+  nyFaktura: boolean;
 };
 
 // En snarvei til en side eller en modul som fane: navnet, ikonet, tallet på de nye og om den er aktiv.
@@ -33,6 +36,14 @@ const somFane = (s: Exclude<Snarvei, { type: "ny-faktura" }>) =>
 // Fanene i docken: bare ikonet (navnet er skjult tekst og title), og den man er på, er fylt med
 // aksentfargen.
 const dokk = ({ isActive }: { isActive: boolean }) => (isActive ? "dock-item aktiv" : "dock-item");
+
+// Finnes det en side å gå tilbake til i appen? React Router teller sidene i historikken (idx i
+// history.state, 0 for den første); uten den (MemoryRouter i testene) har den første siden nøkkelen
+// «default». Kommer man tilbake fra en annen side (banken, ID-porten), begynner tellingen på nytt.
+function kanGaaTilbake(nokkel: string) {
+  const idx = (window.history.state as { idx?: unknown } | null)?.idx;
+  return typeof idx === "number" ? idx > 0 : nokkel !== "default";
+}
 
 // Er lista i docken for lang for skjermen, rulles fanen man er på, fram i den. Bare lista rulles:
 // med scrollIntoView ville siden også flyttet seg.
@@ -49,8 +60,10 @@ function visAktiv(liste: HTMLElement | null) {
   else if (f.bottom > bunn) liste.scrollTop += f.bottom - bunn;
 }
 
-export function Hovedmeny({ forside, ansatt, snarvei, modulSide, ark, visArk, menyAktiv, menyNye }: Props) {
+export function Hovedmeny({ forside, ansatt, snarvei, modulSide, ark, visArk, menyAktiv, menyNye, nyFaktura }: Props) {
   const liste = useRef<HTMLUListElement>(null);
+  const nav = useNavigate();
+  const tilbake = kanGaaTilbake(useLocation().key);
   // Etter hver endring (ny side, arket, snarveiene), og når vinduet endres og docken kommer fram.
   useLayoutEffect(() => visAktiv(liste.current));
   useEffect(() => {
@@ -132,6 +145,24 @@ export function Hovedmeny({ forside, ansatt, snarvei, modulSide, ark, visArk, me
       </nav>
       {/* Docken: de samme fanene loddrett, bare ikonene. Den vises bare med data-dock (styles.css). */}
       <nav className="side-dock" aria-label="Hovedmeny">
+        {/* Øverst: tilbake og «Ny faktura». Plassen til tilbake-knappen står også når det ikke er noen
+            side å gå tilbake til, så knappene og fanene ikke flytter seg under fingeren. */}
+        <div className="dock-topp">
+          {tilbake ? (
+            <button type="button" className="dock-knapp" title="Tilbake" onClick={() => nav(-1)}>
+              <span className="sr-only">Tilbake</span>
+              <IkonVenstre storrelse={24} />
+            </button>
+          ) : (
+            <span className="dock-plass" />
+          )}
+          {nyFaktura && (
+            <NavLink to="/fakturaer/ny" className="dock-knapp ny" title="Ny faktura">
+              <span className="sr-only">Ny faktura</span>
+              <IkonPluss storrelse={24} />
+            </NavLink>
+          )}
+        </div>
         <ul ref={liste}>
           {forside !== undefined && (
             <li>
@@ -150,15 +181,8 @@ export function Hovedmeny({ forside, ansatt, snarvei, modulSide, ark, visArk, me
             </li>
           ))}
           {snarvei.map((s) => {
-            if (s.type === "ny-faktura")
-              return (
-                <li key="ny-faktura">
-                  <NavLink to="/fakturaer/ny" className={(a) => `${dokk(a)} ny`} title="Ny faktura">
-                    <span className="sr-only">Ny faktura</span>
-                    <IkonPluss storrelse={24} />
-                  </NavLink>
-                </li>
-              );
+            // Plussen står øverst i docken, ikke blant fanene.
+            if (s.type === "ny-faktura") return null;
             const x = somFane(s);
             const innhold = (
               <>

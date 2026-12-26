@@ -1,7 +1,8 @@
 // Docken for iPhone Duo i Chromium (Playwright): skriptet i index.html, CSS-en og hovedmenyen
 // (hovedmeny.tsx) på testsiden dokk.tsx. Den ytre skjermen er 466 × 678 med kolonnen til høyre:
 // det trygge området slutter 84 px fra høyre (CDP Emulation.setSafeAreaInsetsOverride), og appen
-// er åpnet fra hjemskjermen (navigator.standalone). Kjør: npm test (første gang også
+// er åpnet fra hjemskjermen (navigator.standalone). Øverst i docken står tilbake og «Ny faktura»
+// (fra 26dvh = 176 px), og fanene står i en pille under dem. Kjør: npm test (første gang også
 // npx playwright install chromium).
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -74,6 +75,8 @@ const boks = async (lokator) => {
   return b && { x: Math.round(b.x), y: Math.round(b.y), bredde: Math.round(b.width), hoyde: Math.round(b.height), hoyre: Math.round(b.x + b.width) };
 };
 const stil = (lokator, egenskap) => lokator.evaluate((el, e) => getComputedStyle(el).getPropertyValue(e), egenskap);
+// Når overgangene i CSS-en (transition) er ferdige, så fargen er den endelige.
+const ferdig = (lokator) => lokator.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 // En farge fra CSS-variablene, slik nettleseren regner den ut (rgb).
 const farge = (side, variabel) =>
   side.evaluate((v) => {
@@ -116,19 +119,32 @@ test("den ytre skjermen, åpnet fra hjemskjermen: docken i kolonnen til høyre",
       const b = await boks(side.locator(hva));
       assert.ok(b && b.hoyre <= hoyre, `${hva} slutter ${b?.hoyre}, ikke over ${hoyre}`);
     }
-    // Bare ikonene, 48 × 48, med navnet som skjult tekst og title.
+    // Bare ikonene, 48 × 48, med navnet som skjult tekst og title. «Ny faktura» er ikke blant fanene.
     const faner = dokk.locator(".dock-item");
     assert.deepEqual(
       await faner.evaluateAll((alle) => alle.map((a) => [a.title, a.querySelector(".sr-only")?.textContent])),
       [
         ["Oversikt", "Oversikt"],
         ["Fakturaer", "Fakturaer"],
-        ["Ny faktura", "Ny faktura"],
         ["Kunder", "Kunder"],
         ["Meny", "Meny (3 nye beskjeder)"],
       ],
     );
     for (const b of await Promise.all((await faner.all()).map(boks))) assert.deepEqual([b.bredde, b.hoyde], [48, 48]);
+    // Øverst, midt i kolonnen: plassen til tilbake-knappen (ingen side å gå tilbake til ennå) og
+    // «Ny faktura», runde og like brede som pillen; fanene under.
+    assert.equal(await dokk.getByRole("button", { name: "Tilbake" }).count(), 0);
+    assert.deepEqual(await boks(dokk.locator(".dock-plass")), { x: 393, y: 176, bredde: 62, hoyde: 62, hoyre: 455 });
+    const ny = dokk.getByRole("link", { name: "Ny faktura" });
+    assert.deepEqual(await boks(ny), { x: 393, y: 248, bredde: 62, hoyde: 62, hoyre: 455 });
+    assert.equal(await ny.getAttribute("title"), "Ny faktura");
+    assert.equal(await stil(ny, "border-radius"), "50%");
+    const pille = await boks(dokk.locator("ul"));
+    assert.equal(pille.x, 393);
+    assert.equal(pille.bredde, 62);
+    assert.ok(pille.y >= 248 + 62 + 12, `pillen begynner ${pille.y}, under «Ny faktura»`);
+    // I bunnmenyen er plussen fortsatt en snarvei.
+    assert.equal(await side.locator(".bunnmeny a.ny").count(), 1);
     // Fanen man er på: markert for skjermlesere og fylt med aksentfargen.
     const aktiv = dokk.getByRole("link", { name: "Fakturaer" });
     assert.equal(await aktiv.getAttribute("aria-current"), "page");
@@ -142,6 +158,84 @@ test("den ytre skjermen, åpnet fra hjemskjermen: docken i kolonnen til høyre",
     assert.ok(a.x >= 0 && a.hoyre <= 382, `arket ${a.x}–${a.hoyre}`);
   } finally {
     await lukk();
+  }
+});
+
+test("tilbake-knappen øverst går til forrige side, og knappene og fanene står stille", async () => {
+  const { side, lukk } = await apne(YTRE);
+  try {
+    const dokk = side.locator(".side-dock");
+    const tilbake = dokk.getByRole("button", { name: "Tilbake" });
+    const sti = side.locator(".sti");
+    const plasser = () => Promise.all([boks(dokk.getByRole("link", { name: "Ny faktura" })), boks(dokk.locator("ul"))]);
+    const for_ = await plasser();
+    assert.equal(await tilbake.count(), 0);
+
+    // En annen side: tilbake-knappen kommer der plassen var.
+    await dokk.getByRole("link", { name: "Kunder" }).click();
+    await sti.filter({ hasText: "/kunder" }).waitFor();
+    assert.deepEqual(await boks(tilbake), { x: 393, y: 176, bredde: 62, hoyde: 62, hoyre: 455 });
+    assert.equal(await tilbake.getAttribute("title"), "Tilbake");
+    assert.equal(await dokk.locator(".dock-plass").count(), 0);
+    assert.deepEqual(await plasser(), for_);
+
+    // Tilbake: den første siden igjen, og da er det ingen knapp.
+    await tilbake.click();
+    await sti.filter({ hasText: "/dokk.html" }).waitFor();
+    assert.equal(await tilbake.count(), 0);
+    assert.equal(await dokk.locator(".dock-plass").count(), 1);
+    assert.deepEqual(await plasser(), for_);
+  } finally {
+    await lukk();
+  }
+});
+
+test("en side som erstatter den første (videresending), gir ingen tilbake-knapp", async () => {
+  const { side, lukk } = await apne(YTRE);
+  try {
+    const dokk = side.locator(".side-dock");
+    const tilbake = dokk.getByRole("button", { name: "Tilbake" });
+    const sti = side.locator(".sti");
+    // Siden erstattes: den har en ny nøkkel, men er fortsatt den første i historikken.
+    await side.locator(".omdiriger").click();
+    await sti.filter({ hasText: "/omdirigert" }).waitFor();
+    assert.equal(await tilbake.count(), 0);
+    // Herfra og tilbake: til den nye første siden.
+    await dokk.getByRole("link", { name: "Kunder" }).click();
+    await sti.filter({ hasText: "/kunder" }).waitFor();
+    await tilbake.click();
+    await sti.filter({ hasText: "/omdirigert" }).waitFor();
+    assert.equal(await tilbake.count(), 0);
+  } finally {
+    await lukk();
+  }
+});
+
+test("«Ny faktura» øverst åpner en ny faktura, og står ikke der for dem som ikke kan lage fakturaer", async () => {
+  const forste = await apne(YTRE);
+  try {
+    const { side } = forste;
+    const ny = side.locator(".side-dock").getByRole("link", { name: "Ny faktura" });
+    await ny.click();
+    await side.locator(".sti").filter({ hasText: "/fakturaer/ny" }).waitFor();
+    // Der man er: markert for skjermlesere og fylt med aksentfargen, som fanene.
+    assert.equal(await ny.getAttribute("aria-current"), "page");
+    await ferdig(ny);
+    assert.equal(await stil(ny, "background-color"), await farge(side, "--aksent"));
+  } finally {
+    await forste.lukk();
+  }
+  const andre = await apne({ ...YTRE, sok: "?utenPluss" });
+  try {
+    const { side } = andre;
+    const dokk = side.locator(".side-dock");
+    assert.equal(await dokk.getByRole("link", { name: "Ny faktura" }).count(), 0);
+    assert.equal(await side.locator(".bunnmeny a.ny").count(), 0);
+    // Plassen til tilbake-knappen står, og fanene under.
+    assert.deepEqual(await boks(dokk.locator(".dock-plass")), { x: 393, y: 176, bredde: 62, hoyde: 62, hoyre: 455 });
+    assert.ok((await boks(dokk.locator("ul"))).y >= 176 + 62 + 12);
+  } finally {
+    await andre.lukk();
   }
 });
 
