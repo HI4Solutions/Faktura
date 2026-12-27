@@ -241,4 +241,43 @@ describe.skipIf(!harDb)("API", () => {
     expect((await kall("POST", `/api/org/${org}/kunder`, per, { navn: "Les kan ikke skrive" })).status).toBe(403);
     expect((await kall("GET", `/api/org/${org}/medlemmer`, ola)).data).toHaveLength(2);
   });
+
+  it("startnummeret kan settes til den første fakturaen er utstedt", async () => {
+    const o = (await kall("POST", "/api/organisasjoner", ola, { navn: "Ny Serie AS", orgnr: "974760673" })).data.id as string;
+    await kall("PATCH", `/api/org/${o}`, ola, { kontonr: "86011117947", mva_registrert: true });
+    const serie = async () => {
+      const d = (await kall("GET", `/api/org/${o}`, ola)).data;
+      return [d.neste_fakturanummer, d.kan_sette_startnummer];
+    };
+    const sett = async (n: unknown, hvem = ola) => {
+      const r = await kall("POST", `/api/org/${o}/startnummer`, hvem, { neste_fakturanummer: n });
+      return [r.status, r.data?.error];
+    };
+    expect(await serie()).toEqual([1, true]);
+    expect((await sett(1000026, per))[0]).toBe(403);
+    expect((await sett(0))[0]).toBe(400);
+    expect((await sett("1000026"))[0]).toBe(400);
+    expect(await sett(9000001)).toEqual([400, "Startnummeret må være mellom 1 og 9 000 000"]);
+    expect(await serie()).toEqual([1, true]);
+    expect((await sett(1000026))[0]).toBe(204);
+    expect(await serie()).toEqual([1000026, true]);
+
+    const k = (await kall("POST", `/api/org/${o}/kunder`, ola, { navn: "Kunden", epost: "kunden@server.test" })).data.id;
+    const f = await kall("POST", `/api/org/${o}/fakturaer`, ola, {
+      kunde_id: k,
+      fakturadato: "2027-01-05",
+      forfallsdato: "2027-01-19",
+      linjer: [{ beskrivelse: "Vare", antall: 1, enhetspris: 100, mva_sats: 25 }],
+    });
+    expect(f.status).toBe(201);
+    const id = f.data.id as string;
+    const u = await kall("POST", `/api/org/${o}/fakturaer/${id}/utsted`, ola, { send: false });
+    expect(u.status).toBe(200);
+    expect((await kall("GET", `/api/org/${o}/fakturaer/${id}`, ola)).data.fakturanummer).toBe(1000026);
+    expect(await serie()).toEqual([1000027, false]);
+    expect(await sett(5)).toEqual([409, "Nummerserien kan ikke endres etter at første faktura er utstedt"]);
+    // Slettes den eneste fakturaen (en prøve), går ikke serien tilbake til 1.
+    expect((await kall("POST", `/api/org/${o}/fakturaer/${id}/slett`, ola, { grunn: "Prøve" })).status).toBe(200);
+    expect(await serie()).toEqual([1000026, true]);
+  });
 });

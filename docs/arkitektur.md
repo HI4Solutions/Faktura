@@ -40,7 +40,9 @@ organisasjoner og kobles via `medlemmer` med en rolle.
 
 - `organisasjoner`: foretak eller regnskapsbyrå. Selgeropplysninger, kontonummer,
   standard frist og gebyr, KID, verifiseringsstatus og grenser
-- `nummerserier`: neste fakturanummer og kundenummer per organisasjon, låst med radlås
+- `nummerserier`: neste fakturanummer og kundenummer per organisasjon, låst med radlås.
+  Startnummeret settes under Innstillinger → Faktura → Fakturaoppsett til første faktura er utstedt,
+  og serien går ikke under det når fakturaer slettes (0138_startnummer.sql)
 - `medlemmer`, `invitasjoner`: brukere og roller
 - `brukere.status`: en ny konto venter (`venter`) til plattformadministratoren har godkjent
   den (`godkjent`) eller avvist den (`avvist`, med begrunnelse). Når e-postadressen er

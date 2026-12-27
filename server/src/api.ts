@@ -453,10 +453,13 @@ export function lagApi() {
 
   org.get("/", async (c) => {
     const o = await bruk(c, async (db) => {
-      // Med neste nummer i fakturaserien: fakturaen får det når den sendes.
+      // Med neste nummer i fakturaserien: fakturaen får det når den sendes. Startnummeret kan settes
+      // til første faktura er utstedt (0138_startnummer.sql).
       const o = await en(
         db,
-        "select o.*, s.neste_fakturanummer from faktura.organisasjoner o left join faktura.nummerserier s on s.org_id = o.id where o.id = $1",
+        `select o.*, s.neste_fakturanummer,
+                not exists (select 1 from faktura.fakturaer f where f.org_id = o.id and f.fakturanummer is not null) as kan_sette_startnummer
+           from faktura.organisasjoner o left join faktura.nummerserier s on s.org_id = o.id where o.id = $1`,
         [orgId(c)],
       );
       if (!o) throw new ApiFeil(404, "Fant ikke organisasjonen");

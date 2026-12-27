@@ -5,6 +5,9 @@ Konsoll. Fakturaene får neste nummer i organisasjonens serie, og PDF-en, e-post
 purringene og bankavstemmingen er de samme som for fakturaene som lages i appen. MedSide er det
 første systemet som bruker det.
 
+Skal serien fortsette fra det andre systemet, settes nummeret på den første fakturaen under
+Innstillinger → Faktura → Fakturaoppsett før noe er sendt. Etterpå kan det ikke endres.
+
 Koden: `server/src/apiV1.ts` (API-et), `server/src/apiNokler.ts` (nøklene),
 `db/migrations/0137_api_nokler.sql` og `web/src/sider/ApiNokler.tsx`.
 

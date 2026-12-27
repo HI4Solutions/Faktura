@@ -194,7 +194,12 @@ export function Innstillinger() {
       )}
       {fane === "faktura" && (
         <>
-          {del === "oppsett" && <OrgSkjemaDel del="faktura" skjema={skjema} />}
+          {del === "oppsett" && (
+            <>
+              <OrgSkjemaDel del="faktura" skjema={skjema} />
+              <Startnummer key={org!.id} skjema={skjema} />
+            </>
+          )}
           {del === "logo" && <Logo />}
           {del === "betaling" && <OrgSkjemaDel del="betaling" skjema={skjema} />}
           {del === "kontoer" && <Kontoer />}
@@ -857,7 +862,7 @@ function useOrgSkjema(aktiv: boolean) {
     const s = tilSkjema(ny);
     settO((x: any) => ({ ...x, ...Object.fromEntries(DELFELT[del].map((k) => [k, s[k]])), verifisering: s.verifisering }));
   };
-  return { data, o, settO, lagret };
+  return { data, settData, o, settO, lagret };
 }
 type OrgSkjema = ReturnType<typeof useOrgSkjema>;
 
@@ -1103,6 +1108,64 @@ function OrgSkjemaDel({ del, skjema }: { del: OrgDel; skjema: OrgSkjema }) {
           </p>
         </>
       )}
+      <Feil melding={h.feil} />
+      {lagret && <div className="melding ok">Lagret.</div>}
+      <button className="primar" disabled={h.opptatt}>
+        Lagre
+      </button>
+    </form>
+  );
+}
+
+// Nummeret på den første fakturaen, for den som fortsetter serien fra et annet system. Etter den følger
+// numrene av seg selv (0138_startnummer.sql).
+function Startnummer({ skjema }: { skjema: OrgSkjema }) {
+  const { org } = useKonto();
+  const { data, settData } = skjema;
+  const h = useHandling();
+  const [nummer, settNummer] = useState<string | null>(null);
+  const [lagret, settLagret] = useState(false);
+  if (!data) return null;
+
+  async function lagre(ev: FormEvent) {
+    ev.preventDefault();
+    settLagret(false);
+    const siffer = (nummer ?? String(data.neste_fakturanummer)).replace(/\s/g, "");
+    if (!/^\d+$/.test(siffer)) return h.settFeil("Skriv nummeret med bare siffer.");
+    const ok = await h.kjor(async () => (await api("POST", `/org/${org!.id}/startnummer`, { neste_fakturanummer: Number(siffer) }), true));
+    if (!ok) return;
+    settData((d: any) => ({ ...d, neste_fakturanummer: Number(siffer) }));
+    settNummer(null);
+    settLagret(true);
+  }
+
+  if (!data.kan_sette_startnummer)
+    return (
+      <div className="kort">
+        <h2 style={{ marginTop: 0 }}>Fakturanummer</h2>
+        <p className="dempet" style={{ marginBottom: 0 }}>
+          Neste faktura får nummer <strong>{data.neste_fakturanummer}</strong>.
+        </p>
+      </div>
+    );
+  return (
+    <form className="kort" onSubmit={lagre}>
+      <h2 style={{ marginTop: 0 }}>Fakturanummer</h2>
+      <label style={{ maxWidth: 420 }}>
+        Nummeret på den første fakturaen
+        <input
+          inputMode="numeric"
+          value={nummer ?? String(data.neste_fakturanummer)}
+          onChange={(e) => {
+            settNummer(e.target.value);
+            settLagret(false);
+          }}
+        />
+        <span className="felt-hjelp">
+          Fortsetter du serien fra et annet system, skriver du nummeret etter den siste fakturaen derfra. Det kan ikke endres etter at den
+          første fakturaen er sendt.
+        </span>
+      </label>
       <Feil melding={h.feil} />
       {lagret && <div className="melding ok">Lagret.</div>}
       <button className="primar" disabled={h.opptatt}>
