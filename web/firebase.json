@@ -12,6 +12,13 @@
         }
       },
       {
+        "regex": "^/\\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/.*)?$",
+        "run": {
+          "serviceId": "faktura-api",
+          "region": "europe-north1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

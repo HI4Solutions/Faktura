@@ -17,8 +17,8 @@ export function MineOpplysninger() {
       <h2 style={{ marginTop: 0 }}>Opplysningene mine</h2>
       <p className="dempet">
         Last ned det Admin Konsoll har lagret om kontoen din, som en fil (JSON) du kan lese eller ta med deg: e-postadressen og
-        navnet, organisasjonene og rollene dine, avtalene du har godtatt, passkeys, enhetene med varsler og koblingen til
-        Google Disk.
+        navnet, organisasjonene og rollene dine, avtalene du har godtatt, passkeys, enhetene med varsler, koblingen til
+        Google Disk og KI-assistentene du har koblet til.
       </p>
       <p className="dempet">
         Det organisasjonene har registrert om deg, for eksempel ansattkortet, timene og lønnen, hører til dem. Be organisasjonen

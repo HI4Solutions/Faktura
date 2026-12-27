@@ -47,6 +47,7 @@ import { Assistent } from "./assistent";
 import { iFakturadelen, visInnkommende } from "./fakturameny";
 import { useHentInnkommendeAntall, useInnkommendeAntall } from "./innkommendeAntall";
 import { Innkommende } from "./sider/Innkommende";
+import { KobleTil } from "./sider/KobleTil";
 import { Hovedmeny } from "./hovedmeny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
 import { Menyark, PlattformKnapp, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, useUtfoldet, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
@@ -841,6 +842,8 @@ function Sider() {
   return (
     <Routes>
       <Route path="/invitasjon/:token" element={<div className="innhold frittstaende"><Invitasjon /></div>} />
+      {/* Samtykkesiden for KI-assistentene (MCP): utenfor rammen, som innloggingen før den. */}
+      <Route path="/koble-til" element={<KobleTil />} />
       <Route path="*" element={<Ramme />} />
     </Routes>
   );

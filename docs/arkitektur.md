@@ -94,7 +94,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   e-postadressen sin (`DELETE /api/meg`, `slett_min_konto`). Den som er eneste eier av en
   organisasjon, må gi eierrollen til en annen eller slette organisasjonen først. Medlemskapene,
   passkeys, push-abonnementene og varselvalgene, Google Disk-koblingene, modulene, de leste
-  beskjedene, e-postbekreftelsene og invitasjonene som ikke er tatt imot, slettes, og brukeren
+  beskjedene, e-postbekreftelsene og invitasjonene som ikke er tatt imot, slettes, KI-assistentene
+  kobles fra (tokenene og kodene slettes), og brukeren
   slettes i Identity Platform i samme transaksjon (feiler det, er ingenting endret). Raden i
   `brukere` anonymiseres i stedet for å slettes («Slettet bruker», en adresse på `slettet.invalid`),
   fordi fakturaer, bilag, lønn og revisjonsloggen viser til den. Ansattkortet blir stående uten
@@ -103,8 +104,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
 - Opplysningene om kontoen: brukeren laster dem ned som en JSON-fil under Innstillinger → Min konto
   → Opplysningene mine (og mens kontoen venter på godkjenning), for innsyn og dataportabilitet
   (personvernforordningen art. 15 og 20) i det vi er behandlingsansvarlig for: det samme som
-  `slett_min_konto` sletter eller anonymiserer, og hvilke organisasjoner som har et ansattkort koblet
-  til kontoen. Det organisasjonene har registrert (ansattkortet, timene, lønnen), hører til dem, og
+  `slett_min_konto` sletter eller anonymiserer, hvilke organisasjoner som har et ansattkort koblet
+  til kontoen, og KI-assistentene brukeren har koblet til (uten tokenene). Det organisasjonene har registrert (ansattkortet, timene, lønnen), hører til dem, og
   hemmeligheter (nøklene til push-varslene og Google Disk, passkey-nøkkelen, lenkene i
   invitasjonene) er ikke med (`GET /api/meg/opplysninger`, `0135_mine_opplysninger.sql`,
   `web/src/mineOpplysninger.tsx`)
@@ -761,7 +762,7 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   Faktura (fakturaoppsettet, logoen, betaling og purring, kontonumrene, banken og EHF), Personal
   (arbeidstid og overtid, ferie og egenmelding, vaktbytte, timebanken og bursdagene), Lønn
   (lønnsoppsettet, betalingsfila og bokføringen), Min konto
-  (innloggingen og Google Disk) og App (appen og varslene). Organisasjon, Faktura, Personal og
+  (innloggingen, Google Disk, KI-tilkoblingene, opplysningene og slettingen) og App (appen og varslene). Organisasjon, Faktura, Personal og
   Lønn er bare for eier og administrator, og bare når modulene er på. Hver del lagrer bare sine
   felt (`PATCH /org/:id` tar imot deler av organisasjonen), og det som ikke er lagret, blir med
   mellom underfanene. Gamle lenker og varsler (`?fane=betaling`, `?fane=ehf`, `?fane=brukere` og
@@ -1765,6 +1766,11 @@ og advarslene, timene per uke og ekstratimene får bare de som ser de ansatte.
 - Andre systemer kommer inn med en nøkkel (`/api/v1`, [api.md](api.md)). Da setter API-et
   `app.api_nokkel` i stedet for en bruker, og `faktura.kan` gir bare `les`, `skriv`, `utsted` og
   `bokfor` i nøkkelens egen organisasjon (`0137_api_nokler.sql`). Nøkkelen er lagret som SHA-256.
+- KI-assistentene brukeren kobler til (MCP, `/api/mcp`, [mcp.md](mcp.md)), kommer inn med et token
+  fra OAuth. De går som brukeren (`app.bruker_id`, med de samme RLS-reglene), i den ene organisasjonen
+  tilkoblingen gjelder, og API-et setter `app.mcp_tilkobling`, så revisjonsloggen viser hvilken
+  tilkobling som gjorde endringen. Verktøyene leser, og lager bare kunder og fakturautkast; ingenting
+  sendes. Tokenene og kodene er lagret som SHA-256 (`0144_mcp.sql`).
 
 ### Misbruksvern uten BankID
 

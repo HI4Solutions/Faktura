@@ -158,6 +158,13 @@ html.blankett-side, html.blankett-side body { background: #e6eaf4; }
 .blankett fieldset.reg-valg input[type="radio"]:checked::before { content: "X"; }
 .blankett fieldset.reg-valg input[type="radio"]:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .blankett fieldset.reg-valg label > span { display: grid; gap: 1px; }
+/* Samtykkesiden for KI-assistentene (sider/KobleTil.tsx): organisasjonene under hverandre, valglisten
+   når de er mange, og tilgangen som alltid er med (eller ikke kan velges) uten å kunne endres. */
+.blankett fieldset.reg-valg.en-kolonne { grid-template-columns: minmax(0, 1fr); }
+.blankett .felt select { width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 2px 0; border: 0; border-bottom: 1px solid var(--ink-line); border-radius: 0; background: transparent; box-shadow: none; color: var(--type); font: 500 16px/1.5 var(--font-type); }
+.blankett .felt select:focus { outline: none; box-shadow: none; }
+.blankett fieldset.modul-valg label.av { cursor: default; }
+.blankett fieldset.modul-valg input[type="checkbox"]:disabled { cursor: default; border-color: var(--ink-line); }
 .blankett fieldset.reg-valg strong { font-weight: 600; }
 .blankett fieldset.reg-valg .dempet { color: var(--muted); font-size: 13.5px; }
 

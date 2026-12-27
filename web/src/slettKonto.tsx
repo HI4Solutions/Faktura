@@ -36,8 +36,8 @@ export function SlettKontoDialog({ apen, lukk }: { apen: boolean; lukk: () => vo
     <Dialog apen={apen} lukk={lukk} tittel="Slett kontoen">
       <form className="slett-org" onSubmit={slett}>
         <p>
-          Kontoen din slettes: e-postadressen og navnet ditt, innloggingen, passkeys, varslene og koblingen til Google Disk. Du
-          mister tilgangen til alle organisasjonene.
+          Kontoen din slettes: e-postadressen og navnet ditt, innloggingen, passkeys, varslene og koblingen til Google Disk, og
+          KI-assistentene kobles fra. Du mister tilgangen til alle organisasjonene.
         </p>
         <p className="dempet">
           Det organisasjonene har registrert, hører til dem og blir liggende, for eksempel fakturaer og regnskap (som skal
