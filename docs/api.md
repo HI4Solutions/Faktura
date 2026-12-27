@@ -76,8 +76,8 @@ fakturaen ikke sendt ennå, legges den i kø igjen med samme oppgave-ID, så kun
     "ekstern_id": "kunde-77",
     "type": "firma",
     "navn": "Eksempel Legesenter AS",
-    "orgnr": "974760673",
-    "epost": "faktura@eksempel.no",
+    "orgnr": "313516504",
+    "epost": "faktura@example.com",
     "adresse": "Storgata 1",
     "postnr": "0155",
     "poststed": "Oslo"
@@ -90,6 +90,8 @@ fakturaen ikke sendt ennå, legges den i kø igjen med samme oppgave-ID, så kun
   "sum_inkl_mva": 1237.5
 }
 ```
+
+Org.nummeret er testbedriften (`docs/miljoer.md`), så eksempelet ikke treffer en ekte bedrift.
 
 Svaret er `{ "faktura": { … }, "lagt_i_ko": true }`.
 
