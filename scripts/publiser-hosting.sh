@@ -152,6 +152,7 @@ if [ -z "$NETTSTED_URL" ] || [ "$APP_URL" = "$NETTSTED_URL" ]; then
   done
   cp "$UT/nettsted/felles.css" "$UT/nettsted/nettsted.js" "$UT/nettsted/og-bilde.png" "$UT/standard/dist/"
   cp -r "$UT/nettsted/fonter" "$UT/standard/dist/fonter"
+  cp -r "$UT/nettsted/veiledninger" "$UT/standard/dist/veiledninger"
   publiser "$UT/standard" "$PROSJEKT"
   if [ -n "$NETTSTED_URL" ]; then
     echo "==> Nettstedet i forhåndsvisningskanalen «nettsted»"

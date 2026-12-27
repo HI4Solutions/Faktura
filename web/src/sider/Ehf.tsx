@@ -5,14 +5,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, hent } from "../api";
+import { nettsted } from "../blankett";
 import { Feil, useData, useHandling } from "../felles";
 import { dato, orgnr } from "../format";
 import { useKonto } from "../konto";
 import { HemmeligFelt, HemmeligTekst } from "../hemmelig";
 import { innkommendeEndret } from "../innkommendeAntall";
 
-// Veiledningen (PDF) for kontoen, selskapet og nøkkelen hos Recommand.
-export const RECOMMAND_VEILEDNING = "/veiledninger/recommand-ehf.pdf";
+// Veiledningen (PDF) for kontoen, selskapet og nøkkelen hos Recommand. Den ligger på nettstedet
+// (landingsside/veiledninger/, laget med scripts/veiledning-recommand/lag.mjs).
+export function recommandVeiledning(): string {
+  return `${nettsted().url}/veiledninger/recommand-ehf.pdf`;
+}
 
 type Status = {
   tilkoblet: boolean;
@@ -98,7 +102,7 @@ export function EhfSending() {
 
   if (!data) return null;
   const veiledning = (
-    <a href={RECOMMAND_VEILEDNING} target="_blank" rel="noopener">
+    <a href={recommandVeiledning()} target="_blank" rel="noopener">
       veiledningen (PDF)
     </a>
   );
