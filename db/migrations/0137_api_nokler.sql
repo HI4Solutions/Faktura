@@ -236,12 +236,26 @@ create unique index fakturaer_ekstern_id_idx on faktura.fakturaer (org_id, ekste
 grant insert (ekstern_id), update (ekstern_id) on faktura.kunder to faktura_app;
 grant insert (ekstern_id) on faktura.fakturaer to faktura_app;
 
+-- Låser organisasjonen til nøkkelen før kunden og fakturaen skrives. Utstedelsen låser den uansett
+-- (nummerserien). Har to samtidige fakturaer da hver sin svake lås fra fremmednøklene, venter de på
+-- hverandre, og databasen avbryter den ene.
+create function faktura.las_nokkel_org() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from faktura.organisasjoner where id = faktura.nokkel_org() for update;
+end $$;
+revoke all on function faktura.las_nokkel_org() from public;
+grant execute on function faktura.las_nokkel_org() to faktura_app;
+
 -- Kreditnota med ID-en fra det andre systemet: hele det som gjenstår på fakturaen.
 create function faktura.krediter_ekstern(_id uuid, _ekstern_id text) returns faktura.fakturaer
 language plpgsql security definer set search_path = '' as $$
 declare
   kn faktura.fakturaer;
 begin
+  -- Fakturaen låses før organisasjonen, som når betalingene registreres.
+  perform 1 from faktura.fakturaer where id = _id for update;
+  perform faktura.las_nokkel_org();
   kn := faktura.krediter(_id);  -- sjekker tilgangen
   update faktura.fakturaer set ekstern_id = _ekstern_id where id = kn.id returning * into kn;
   return kn;

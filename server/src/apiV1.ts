@@ -298,6 +298,7 @@ export function apiV1() {
           throw new ApiFeil(409, "ID-en er allerede brukt på en annen faktura i Admin Konsoll");
         return { fakturaId: finnes.id as string, ny: false, send: b.send && !finnes.sendt_at };
       }
+      await db.query("select faktura.las_nokkel_org()");
       const utkast = await lagUtkast(db, org, b, ehf);
       const f = await en(db, "select sum_inkl_mva from faktura.utsted($1)", [utkast]);
       if (!likSum(f.sum_inkl_mva, b.sum_inkl_mva))

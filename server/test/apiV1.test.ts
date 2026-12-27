@@ -450,6 +450,34 @@ describe.skipIf(!process.env.DATABASE_URL)("API-et for andre systemer", () => {
     await kall("POST", `/api/admin/organisasjoner/${org}/status`, admin, { status: "ny" });
   });
 
+  // Utstedelsen låser organisasjonen. Tar forespørslene en svakere lås på den først, venter de på hverandre.
+  it("tar imot mange fakturaer, kreditnotaer og betalinger samtidig", async () => {
+    // Egen organisasjon, så månedsgrensen ikke nås.
+    const egen = (await kall("POST", "/api/organisasjoner", eier, { navn: "Mange Samtidig AS" })).data.id;
+    expect((await kall("PATCH", `/api/org/${egen}`, eier, { kontonr: "86011117947" })).status).toBe(200);
+    const med = (await kall("POST", `/api/org/${egen}/api-nokler`, eier, { navn: "Mange" })).data.nokkel;
+    const linjer = [{ beskrivelse: "Vare", antall: 1, enhetspris: 100, mva_sats: 0 }];
+    const lag = (runde: string) =>
+      Promise.all([1, 2, 3, 4, 5].map((i) => v1("POST", "/fakturaer", faktura(`${runde}-${i}`, { kunde: kunde(`mange-${i}`), linjer, sum_inkl_mva: 100, send: false }), med)));
+    const nye = await lag("nye"); // kundene lages også
+    const igjen = await lag("igjen"); // kundene finnes
+    expect([...nye, ...igjen].map((r) => r.status)).toEqual(Array(10).fill(201));
+    const betaling = ({ data: { faktura: f } }: (typeof nye)[number]) => v1("POST", `/fakturaer/${f.id}/betalinger`, { ekstern_ref: `b-${f.id}`, belop: 10, dato: f.fakturadato }, med);
+    const [kreditert, betalt, tredje, delbetalt] = await Promise.all([
+      Promise.all(igjen.map(({ data: { faktura: f } }) => v1("POST", `/fakturaer/${f.id}/krediter`, { ekstern_id: `kn-${f.id}`, send: false }, med))),
+      Promise.all(igjen.map(betaling)),
+      lag("tredje"),
+      Promise.all(nye.map(betaling)),
+    ]);
+    expect([...kreditert, ...tredje].map((r) => r.status)).toEqual(Array(10).fill(201));
+    expect(delbetalt.map((r) => r.status)).toEqual(Array(5).fill(200));
+    // Kommer betalingen etter kreditnotaen, avvises den.
+    for (const r of betalt) if (r.status !== 200) expect([r.status, r.data.error]).toEqual([409, "Betaling kan bare registreres på en utstedt faktura"]);
+    const numre = (await v1("GET", "/fakturaer", undefined, med)).data.fakturaer.map((f: { fakturanummer: number }) => f.fakturanummer);
+    expect(numre).toEqual(Array.from({ length: 20 }, (_, i) => numre[0] + i)); // 15 fakturaer og 5 kreditnotaer, uten hull
+    ko.splice(0);
+  });
+
   it("slutter å virke når den trekkes tilbake", async () => {
     const [n] = (await appen("GET", "/api-nokler")).data;
     expect((await kall("POST", `/api/org/${org}/api-nokler/${n.id}/trekk`, annen, {})).status).toBe(403);
