@@ -6,10 +6,10 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { lagApi } from "../src/api.js";
 import { config } from "../src/config.js";
-import { avsendernavn } from "../src/innboks.js";
+import { avsendernavn, lagSvar, MAKS_SITAT, meldingsId } from "../src/innboks.js";
 import { settKryptering } from "../src/kryptering.js";
 import { settPushSender } from "../src/push.js";
-import { settLokalOppgavekjorer, type Oppgave } from "../src/tjenester.js";
+import { resendEpost, settEpost, settLokalOppgavekjorer, type EpostMelding, type Oppgave } from "../src/tjenester.js";
 import { kjorOppgave, lagWorker } from "../src/worker.js";
 
 const hemmelighet = "whsec_" + Buffer.from("innboks-hemmelighet-32-byte-lang").toString("base64");
@@ -23,6 +23,58 @@ describe("avsendernavnet i varselet", () => {
     expect(avsendernavn("<ola@example.com>")).toBe("ola@example.com");
     expect(avsendernavn("ola@example.com")).toBe("ola@example.com");
     expect(avsendernavn(" ")).toBe("ukjent avsender");
+  });
+});
+
+describe("svaret fra innboksen", () => {
+  const original = {
+    fra: "Kari Kunde <kari@example.com>",
+    mottatt: "2026-12-26 09:00:00.123456+00",
+    tekst: "Hei!\r\n\r\nKan dere sende <fakturaen> på nytt?",
+    meldings_id: "<abc@example.com>",
+  };
+  const id = "11111111-1111-4111-8111-111111111111";
+
+  it("siterer e-posten under svaret, i samme tråd, med svaradressen til innboksen", () => {
+    const m = lagSvar({ id, original, til: ["kari@example.com"], kopi: [], emne: "Re: Faktura", tekst: "Hei Kari!\nDen kommer i dag." });
+    expect(m).toMatchObject({
+      fraNavn: "Admin Konsoll",
+      til: ["kari@example.com"],
+      kopi: [],
+      svarTil: config.kontaktEpost,
+      emne: "Re: Faktura",
+      headers: { "In-Reply-To": "<abc@example.com>", References: "<abc@example.com>" },
+      idempotensnokkel: `innboks-svar-${id}`,
+    });
+    // Norsk tid (vintertid: UTC + 1).
+    expect(m.tekst).toBe("Hei Kari!\nDen kommer i dag.\n\n26.12.2026 kl. 10:00 skrev Kari Kunde <kari@example.com>:\n> Hei!\n>\n> Kan dere sende <fakturaen> på nytt?\n");
+    expect(m.html).toContain("<div>Hei Kari!<br>Den kommer i dag.</div>");
+    expect(m.html).toContain("26.12.2026 kl. 10:00 skrev Kari Kunde &lt;kari@example.com&gt;:");
+    expect(m.html).toContain("Hei!<br><br>Kan dere sende &lt;fakturaen&gt; på nytt?");
+    expect(m.html).not.toContain("<fakturaen>");
+  });
+
+  it("uten tekst i e-posten: bare svaret; uten Message-ID: ingen trådhoder", () => {
+    const m = lagSvar({ id, original: { ...original, tekst: null, meldings_id: null }, til: ["a@example.com"], kopi: ["b@example.com"], emne: "Re: x", tekst: "Takk!" });
+    expect(m.tekst).toBe("Takk!\n");
+    expect(m.html).not.toContain("blockquote");
+    expect(m.headers).toBeUndefined();
+    expect(m.kopi).toEqual(["b@example.com"]);
+  });
+
+  it("lange e-poster siteres bare delvis", () => {
+    const m = lagSvar({ id, original: { ...original, tekst: "a".repeat(MAKS_SITAT + 10) }, til: ["a@example.com"], kopi: [], emne: "Re", tekst: "Ok" });
+    expect(m.tekst).toContain(`> ${"a".repeat(MAKS_SITAT)}\n> […]\n`);
+    expect(m.tekst).not.toContain("a".repeat(MAKS_SITAT + 1));
+  });
+
+  it("Message-ID-en: med klammer, og aldri noe annet enn en Message-ID", () => {
+    expect(meldingsId("<abc@example.com>")).toBe("<abc@example.com>");
+    expect(meldingsId(" abc@example.com ")).toBe("<abc@example.com>");
+    expect(meldingsId("<abc@example.com>\r\nBcc: x@example.com")).toBeNull();
+    expect(meldingsId("uten-krollalfa")).toBeNull();
+    expect(meldingsId("<æøå@example.com>")).toBeNull();
+    expect(meldingsId(null)).toBeNull();
   });
 });
 
@@ -265,6 +317,98 @@ describe.skipIf(!process.env.DATABASE_URL)("innboksen for plattformen", () => {
     expect(tilAdmin()).toHaveLength(0);
     expect((await finn(`Uten varsel ${k}`)).hentet).toBe(true);
     expect((await kall("PUT", "/api/push/valg", admin, { innboks: true })).status).toBe(200);
+  });
+
+  it("arkiverer og flytter tilbake, og svarer rett fra e-posten (én gang, også når svaret sendes igjen)", async () => {
+    const e: Epost = {
+      from: "Kari Kunde <kari@example.com>",
+      to: ["post@adminkonsoll.no"],
+      cc: null,
+      reply_to: ["svar@example.com"],
+      subject: `Arkiv og svar ${k}`,
+      text: "Hei!\nNår kommer fakturaen?",
+      html: null,
+      attachments: [],
+    };
+    resend.eposter.set(`re_${k}_5`, e);
+    await webhook(melding(`re_${k}_5`, e));
+    await kjorKo();
+    const i = await finn(`Arkiv og svar ${k}`);
+    expect(i).toMatchObject({ lest: false, arkivert: false, besvart: false });
+    const uleste = (await kall("GET", "/api/admin/innboks/uleste", admin)).data.uleste;
+
+    // Arkivert: lest, ute av innboksen og tallet i menyen, og i arkivet.
+    expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, vanlig, { arkivert: true })).status).toBe(403);
+    expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: true })).status).toBe(200);
+    expect(await finn(`Arkiv og svar ${k}`)).toBeUndefined();
+    expect((await kall("GET", "/api/admin/innboks/uleste", admin)).data.uleste).toBe(uleste - 1);
+    const arkiv = (await kall("GET", "/api/admin/innboks?vis=arkiv", admin)).data;
+    expect(arkiv.eposter.find((x: any) => x.id === i.id)).toMatchObject({ arkivert: true, lest: true });
+    expect(arkiv.antall.arkiv).toBeGreaterThanOrEqual(1);
+    expect(arkiv.totalt).toBe(arkiv.antall.arkiv);
+    // Tilbake til innboksen (lest).
+    expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: false })).status).toBe(200);
+    expect(await finn(`Arkiv og svar ${k}`)).toMatchObject({ arkivert: false, lest: true });
+    expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: "ja" })).status).toBe(400);
+
+    // Svaret: gjennom e-posttjenesten (etterlignet), med sitatet, i samme tråd.
+    const sendte: EpostMelding[] = [];
+    let feil: Error | null = null;
+    settEpost({
+      async send(m) {
+        if (feil) throw feil;
+        sendte.push(m);
+        return { id: `re_svar_${sendte.length}` };
+      },
+    });
+    try {
+      const detalj = (await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data;
+      expect(detalj).toMatchObject({ svar: [], svar_fra: config.epostAvsender, meldings_id: "<m@example.com>" });
+      const svarId = crypto.randomUUID();
+      const svar = { id: svarId, til: ["svar@example.com"], kopi: ["kollega@example.com"], emne: `Re: Arkiv og svar ${k}`, tekst: "Hei Kari!\r\nDen kommer i dag.\n\n" };
+      expect((await kall("POST", `/api/admin/innboks/${i.id}/svar`, vanlig, svar)).status).toBe(403);
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, { ...svar, til: ["ikke en adresse"] })).toMatchObject({ status: 400, data: { error: "Ugyldig e-postadresse" } });
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, { ...svar, tekst: " \n " })).toMatchObject({ status: 400, data: { error: "Skriv svaret" } });
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, { ...svar, til: [] })).toMatchObject({ status: 400, data: { error: "Skriv hvem svaret skal til" } });
+      expect((await kall("POST", `/api/admin/innboks/${crypto.randomUUID()}/svar`, admin, svar)).status).toBe(404);
+      expect(sendte).toHaveLength(0);
+
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, svar)).toMatchObject({ status: 201, data: { ok: true, ny: true } });
+      expect(sendte).toHaveLength(1);
+      expect(sendte[0]).toMatchObject({
+        fraNavn: "Admin Konsoll",
+        til: ["svar@example.com"],
+        kopi: ["kollega@example.com"],
+        svarTil: config.kontaktEpost,
+        emne: `Re: Arkiv og svar ${k}`,
+        headers: { "In-Reply-To": "<m@example.com>", References: "<m@example.com>" },
+        idempotensnokkel: `innboks-svar-${svarId}`,
+      });
+      expect(sendte[0].tekst).toMatch(/^Hei Kari!\nDen kommer i dag\.\n\n\d\d\.\d\d\.\d{4} kl\. \d\d:\d\d skrev Kari Kunde <kari@example\.com>:\n> Hei!\n> Når kommer fakturaen\?\n$/);
+
+      // Det samme svaret igjen (et nytt forsøk fra appen): ikke sendt to ganger.
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, svar)).toMatchObject({ status: 200, data: { ok: true, ny: false } });
+      expect(sendte).toHaveLength(1);
+
+      // Står på e-posten og i lista.
+      const etter = (await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data;
+      expect(etter.svar).toMatchObject([{ id: svarId, til: ["svar@example.com"], kopi: ["kollega@example.com"], emne: `Re: Arkiv og svar ${k}`, tekst: "Hei Kari!\nDen kommer i dag." }]);
+      expect(await finn(`Arkiv og svar ${k}`)).toMatchObject({ besvart: true });
+
+      // Feiler sendingen, lagres ingenting, og feilen vises.
+      feil = new Error("Resend: The hi4.no domain is not verified.");
+      expect(await kall("POST", `/api/admin/innboks/${i.id}/svar`, admin, { ...svar, id: crypto.randomUUID() })).toMatchObject({
+        status: 502,
+        data: { error: "Svaret ble ikke sendt: Resend: The hi4.no domain is not verified." },
+      });
+      expect((await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data.svar).toHaveLength(1);
+    } finally {
+      settEpost(resendEpost);
+    }
+
+    // Slettet med svarene.
+    expect((await kall("DELETE", `/api/admin/innboks/${i.id}`, admin)).status).toBe(204);
+    expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: true })).status).toBe(404);
   });
 
   // Køruta til workeren (Cloud Tasks): uten bruker_ider i skjemaet gikk et varsel til én bruker til

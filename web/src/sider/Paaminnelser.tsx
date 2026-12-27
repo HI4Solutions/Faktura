@@ -800,7 +800,7 @@ export function SendFraPaaminnelse() {
         {mottaker && <p className="liten dempet">{mottaker}</p>}
         {!o.kontonr && (
           <div className="melding info">
-            Legg inn kontonummer under <Link to="/innstillinger?fane=faktura&del=betaling">Innstillinger → Faktura → Betaling og purring</Link> før du sender fakturaer.
+            Legg inn kontonummer under <Link to="/innstillinger?fane=faktura&del=kontoer">Innstillinger → Faktura → Kontonumre</Link> før du sender fakturaer.
           </div>
         )}
         <Feil melding={h.feil} />

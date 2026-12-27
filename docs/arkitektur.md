@@ -93,7 +93,7 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   Min konto → Slett kontoen (og mens kontoen venter på godkjenning), og bekrefter med
   e-postadressen sin (`DELETE /api/meg`, `slett_min_konto`). Den som er eneste eier av en
   organisasjon, må gi eierrollen til en annen eller slette organisasjonen først. Medlemskapene,
-  passkeys, push-abonnementene og varselvalgene, Google Disk-koblingen, modulene, de leste
+  passkeys, push-abonnementene og varselvalgene, Google Disk-koblingene, modulene, de leste
   beskjedene, e-postbekreftelsene og invitasjonene som ikke er tatt imot, slettes, og brukeren
   slettes i Identity Platform i samme transaksjon (feiler det, er ingenting endret). Raden i
   `brukere` anonymiseres i stedet for å slettes («Slettet bruker», en adresse på `slettet.invalid`),
@@ -187,11 +187,25 @@ organisasjoner og kobles via `medlemmer` med en rolle.
 - `vedlegg`: filer på fakturaer (PDF, bilder, CSV og regneark, typene EHF godtar).
   Lastes opp før utkastet lagres, låses ved utstedelse, og workeren legger en kopi i
   `fakturaer`-bøtta når fakturaen sendes. Filer etter slettede vedlegg ryddes daglig
-- `integrasjoner`: Google Disk, regnskapssystemer, bank, Peppol. Tokens er KMS-kryptert.
+- `disk_koblinger` og `disk_organisasjoner`: Google Disk. En bruker kobler én eller flere
+  Google-kontoer (privat og jobb; refresh token KMS-kryptert, bare workeren dekrypterer) og velger
+  for hver organisasjon om fakturaene kopieres, til hvilken konto og til hvilken mappe: en mappe
+  brukeren velger i Google Picker (fakturaene rett i den), eller «Admin Konsoll/<organisasjon>/<år>».
+  Er tilgangen borte, står feilen på kontoen, som må kobles til på nytt; virker ikke mappen, står
+  den på organisasjonen, og bare den venter. Mapper appen har laget og som er slettet, lages på nytt
+  (`0011_disk_per_bruker.sql`, `0141_disk_per_organisasjon.sql`, `server/src/googleDisk.ts`)
+- `integrasjoner`: regnskapssystemer, bank, Peppol. Tokens er KMS-kryptert.
   EHF sendes gjennom organisasjonens egen konto hos Recommand (type `peppol`): API-et
   sjekker nøkkelen og krypterer hemmeligheten, bare workeren dekrypterer og sender
 - `ehf_sendinger`: hver EHF-sending med status (levert, venter, feilet). Kommer den ikke
   fram, sender workeren e-post i stedet
+- `innkommende_fakturaer` og `ehf_mottak`: EHF-fakturaene og kreditnotaene leverandørene sender
+  til organisasjoner som tar imot EHF (valget sende, ta imot eller begge under Innstillinger →
+  Faktura → EHF). Workeren ser etter nye hos Recommand hvert tiende minutt, lagrer EHF-fila,
+  PDF-en og vedleggene i fakturabøtta, merker dokumentet som lest hos Recommand og sender e-post
+  og push til dem som kan registrere betalinger. De ligger under Fakturaer → Innkommende, med
+  merke på det som er nytt (til noen har åpnet det) og på det som ikke er betalt. Bare workeren
+  skriver dem (`0139_ehf_mottak.sql`, `server/src/ehfMottak.ts`, [ehf.md](ehf.md))
 - `banktransaksjoner`: innbetalinger lest fra organisasjonens egne bankkontoer gjennom open
   banking (Enable Banking, type `bank` i `integrasjoner`: egen applikasjon per organisasjon,
   privat nøkkel KMS-kryptert, bare workeren bruker den). Workeren henter på faste tider hver
@@ -1580,9 +1594,12 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   og sender som hendelsen `email.received` til webhooken. API-et lagrer avsenderen, mottakerne og
   emnet, og workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push og henter
   innholdet og vedleggene (inntil 10 MB hvert) fra Resend. Plattformadministratorene leser den under
-  Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. Slettes etter
-  12 måneder. Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en
-  betrodd forespørsel (`0132_innboks.sql`, `server/src/innboks.ts`, [domene.md](domene.md))
+  Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. De arkiverer og
+  sletter e-posten med knappene i lista, og svarer rett fra e-posten (`innboks_svar`: svarene, sendt
+  gjennom Resend med e-posten sitert og i samme tråd, én gang per svar-id). Slettes etter 12 måneder.
+  Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en betrodd
+  forespørsel (`0132_innboks.sql`, `0140_innboks_arkiv_svar.sql`, `server/src/innboks.ts`,
+  [domene.md](domene.md))
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

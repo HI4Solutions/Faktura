@@ -39,8 +39,8 @@ export function AvsenderKonto({ org: o, verdi, endre, forProdukt = false }: {
         <label className="hel">
           {forProdukt ? "Fast konto" : "Betales til konto"}
           <select value={kontoVerdi} onChange={(e) => velgKonto(e.target.value)}>
-            <option value="">{forProdukt ? ikkeFast : `Standard (${kto(o.kontonr) ?? "ikke satt"})`}</option>
-            {forProdukt && <option value={STANDARD}>Standardkontoen ({kto(o.kontonr) ?? "ikke satt"})</option>}
+            <option value="">{forProdukt ? ikkeFast : `Hovedkontoen (${kto(o.kontonr) ?? "ikke satt"})`}</option>
+            {forProdukt && <option value={STANDARD}>Hovedkontoen ({kto(o.kontonr) ?? "ikke satt"})</option>}
             {kontoer.data!.map((k) => (
               <option key={k.id} value={k.id}>
                 {k.navn} ({kto(k.kontonr)})

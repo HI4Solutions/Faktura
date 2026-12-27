@@ -13,7 +13,9 @@ import type { Vedleggsfil } from "./vedlegg.js";
 
 const logg = (severity: string, message: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ severity, message, ...data }));
 
-export type EhfKobling = { selskapId: string; nokkel: RecommandNokkel };
+// sender: fakturaene sendes som EHF (av: bare mottak). mottak: innkommende EHF hentes inn i appen
+// (ehfMottak.ts). Koblinger fra før valgene kom, sender og tar ikke imot.
+export type EhfKobling = { selskapId: string; nokkel: RecommandNokkel; sender: boolean; mottak: boolean };
 
 // Organisasjonens kobling med hemmeligheten dekryptert (bare workeren kan dekryptere).
 export async function ehfKobling(db: Db, orgId: string): Promise<EhfKobling | null> {
@@ -24,7 +26,12 @@ export async function ehfKobling(db: Db, orgId: string): Promise<EhfKobling | nu
     [orgId],
   );
   if (!k?.hemmelighet_kryptert || k.konfig?.leverandor !== "recommand" || !k.konfig.selskap_id || !k.konfig.nokkel_id) return null;
-  return { selskapId: k.konfig.selskap_id, nokkel: { nokkelId: k.konfig.nokkel_id, hemmelighet: await dekrypter(k.hemmelighet_kryptert) } };
+  return {
+    selskapId: k.konfig.selskap_id,
+    nokkel: { nokkelId: k.konfig.nokkel_id, hemmelighet: await dekrypter(k.hemmelighet_kryptert) },
+    sender: k.konfig.sender !== false,
+    mottak: k.konfig.mottak === true,
+  };
 }
 
 export type EhfStatus = "sender" | "venter" | "levert" | "feilet";
@@ -43,8 +50,9 @@ const oppdater = (id: string, felt: { status: EhfStatus; dokument_id?: string | 
     ),
   );
 
-// Sender fakturaen som EHF. null: EHF er ikke aktuelt (ingen kobling, kunden kan ikke ta
-// imot EHF, eller fakturaen mangler noe EHF krever), og fakturaen sendes på e-post.
+// Sender fakturaen som EHF. null: EHF er ikke aktuelt (ingen kobling, organisasjonen bare tar imot
+// EHF, kunden kan ikke ta imot EHF, eller fakturaen mangler noe EHF krever), og fakturaen sendes
+// på e-post.
 export async function sendSomEhf(db: Db, f: any, pdf: { filnavn: string; data: Uint8Array }, vedlegg: Vedleggsfil[], oppgaveId: string): Promise<EhfUtfall | null> {
   const tidligere = await en(db, "select status, mottaker, detaljer from faktura.ehf_sendinger where oppgave_id = $1", [oppgaveId]);
   if (tidligere) return { status: tidligere.status, mottaker: tidligere.mottaker, melding: tidligere.detaljer };
@@ -57,7 +65,7 @@ export async function sendSomEhf(db: Db, f: any, pdf: { filnavn: string; data: U
     return null;
   }
   const kobling = await ehfKobling(db, f.org_id);
-  if (!kobling) return null;
+  if (!kobling?.sender) return null;
 
   const kreditnota = f.type === "kreditnota";
   const kreditert = kreditnota ? await en(db, "select fakturanummer as nummer, fakturadato as dato from faktura.fakturaer where id = $1", [f.kreditnota_for]) : null;
@@ -133,20 +141,25 @@ export async function oppdaterEhfKoblinger(): Promise<number> {
   let oppdatert = 0;
   for (const r of rader) {
     let feil: string | null = null;
-    let konfig = r.konfig;
+    let nytt: Record<string, unknown> = {};
     try {
       const kobling = await somSystem((db) => ehfKobling(db, r.org_id));
       if (!kobling) continue;
       const s = await finnSelskap(kobling.nokkel, r.konfig.orgnr);
-      if (s) konfig = { ...r.konfig, selskap_id: s.id, selskap_navn: s.name, verifisert: s.isVerified, tar_imot: s.isSmpRecipient };
+      if (s) nytt = { selskap_id: s.id, selskap_navn: s.name, verifisert: s.isVerified, tar_imot: s.isSmpRecipient };
       else feil = `Fant ikke selskapet med org.nr. ${r.konfig.orgnr} på Recommand-kontoen`;
     } catch (e) {
       const f = e as RecommandFeil;
       if (f.status !== 401 && f.status !== 403) continue; // midlertidig feil: prøv i morgen
       feil = f.message;
     }
+    // Bare feltene fra Recommand, så valgene brukeren har gjort i mellomtiden (sender, mottak), står.
     await somSystem((db) =>
-      db.query("update faktura.integrasjoner set konfig = $2, siste_feil = $3 where org_id = $1 and type = 'peppol'", [r.org_id, JSON.stringify(konfig), feil]),
+      db.query("update faktura.integrasjoner set konfig = konfig || $2::jsonb, siste_feil = $3 where org_id = $1 and type = 'peppol'", [
+        r.org_id,
+        JSON.stringify(nytt),
+        feil,
+      ]),
     );
     oppdatert++;
   }

@@ -32,6 +32,7 @@ export const VARSELTYPER = {
   ansatte: "Opplysninger fra de ansatte: sendt inn, godkjent og avvist",
   sjekklister: "Sjekklister: avvik og når de er lukket",
   trekkpaalegg: "Trekkpålegg fra Skatteetaten: nye, endrede og avsluttede",
+  innkommende: "Nye EHF-fakturaer fra leverandørene (Fakturaer → Innkommende)",
 } as const;
 export type Varseltype = keyof typeof VARSELTYPER;
 // Varsler bare plattformadministratorene (ADMIN_EPOSTER) får, og kan slå av.

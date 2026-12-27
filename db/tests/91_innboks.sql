@@ -1,6 +1,7 @@
--- Innboksen for plattformen (0132_innboks.sql): webhooken i API-et lagrer e-posten Resend melder,
--- workeren varsler én gang og lagrer innholdet og vedleggene, og plattformadministratoren (betrodd)
--- leser, merker og sletter. Tabellene er stengt; alt går gjennom funksjonene.
+-- Innboksen for plattformen (0132_innboks.sql, 0140_innboks_arkiv_svar.sql): webhooken i API-et
+-- lagrer e-posten Resend melder, workeren varsler én gang og lagrer innholdet og vedleggene, og
+-- plattformadministratoren (betrodd) leser, merker, arkiverer, svarer og sletter. Tabellene er
+-- stengt; alt går gjennom funksjonene.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -43,6 +44,7 @@ select faktura.motta_innboks_epost('re_innboks_2', now() - interval '13 months',
 -- API-et kommer ikke til tabellene eller workerens funksjoner.
 select test.feiler($$select * from faktura.innboks$$, '42501');
 select test.feiler($$select * from faktura.innboks_vedlegg$$, '42501');
+select test.feiler($$select * from faktura.innboks_svar$$, '42501');
 select test.feiler(format('select faktura.ta_innboks_til_henting(%L)', :'e1'), '42501');
 select test.feiler(format('select faktura.lagre_innboks_innhold(%L, null, null, null, null, null)', :'e1'), '42501');
 select test.feiler($$select faktura.brukere_med_epost(array['admin-innboks@test.no'])$$, '42501');
@@ -56,6 +58,9 @@ select test.feiler(format('select faktura.admin_innboks_epost(%L)', :'e1'), 'FA4
 select test.feiler(format('select faktura.marker_innboks(%L, true)', :'e1'), 'FA403');
 select test.feiler(format('select faktura.slett_innboks(%L)', :'e1'), 'FA403');
 select test.feiler(format('select faktura.bestill_innboks_henting(%L)', :'e1'), 'FA403');
+select test.feiler($$select faktura.admin_innboks(true)$$, 'FA403');
+select test.feiler(format('select faktura.arkiver_innboks(%L, true)', :'e1'), 'FA403');
+select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', 'x', null)$$, :'e1'), 'FA403');
 
 -- Workeren: varsler bare første gang, og lagrer innholdet og vedleggene.
 \c :worker
@@ -121,6 +126,49 @@ select faktura.marker_innboks(:'e1', true);
 select test.feiler(format('select faktura.marker_innboks(%L, true)', gen_random_uuid()), 'FA404');
 select faktura.bestill_innboks_henting(:'e1');
 
+-- Arkivert: ute av innboksen og tallet i menyen, og lest; ligger under «Arkiv». Så tilbake igjen.
+select test.er(faktura.innboks_uleste(), 1, 'én ulest før arkiveringen');
+select faktura.arkiver_innboks(:'gammel', true);
+select test.er(faktura.innboks_uleste(), 0, 'arkivert: ikke i tallet i menyen');
+select test.er((faktura.admin_innboks()->>'totalt')::int, 1, 'én i innboksen');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'id', :'e1', 'den arkiverte er ikke i innboksen');
+select test.er(jsonb_array_length(faktura.admin_innboks()->'eposter'), 1, 'bare den ene');
+select test.er(faktura.admin_innboks()->'antall', '{"innboks": 1, "uleste": 0, "arkiv": 1}'::jsonb, 'tallene for fanene');
+select test.er((faktura.admin_innboks(true)->>'totalt')::int, 1, 'én i arkivet');
+select test.er(faktura.admin_innboks(true)->'eposter'->0->>'id', :'gammel', 'den arkiverte');
+select test.er(faktura.admin_innboks(true)->'eposter'->0->>'arkivert', 'true', 'merket arkivert');
+select test.er(faktura.admin_innboks_epost(:'gammel')->>'lest_av', 'Innboks Admin', 'arkivert er lest');
+select test.er(faktura.admin_innboks_epost(:'gammel')->>'arkivert' is not null, true, 'når den ble arkivert');
+-- Ulest i arkivet telles ikke i menyen, men står som ulest der.
+select faktura.marker_innboks(:'gammel', false);
+select test.er(faktura.innboks_uleste(), 0, 'ulest i arkivet telles ikke');
+select test.er((faktura.admin_innboks(true)->>'uleste')::int, 1, 'ulest i arkivet');
+select faktura.arkiver_innboks(:'gammel', false);
+select test.er(faktura.innboks_uleste(), 1, 'tilbake i innboksen: ulest');
+select test.er(faktura.admin_innboks_epost(:'gammel')->>'arkivert', null, 'ikke arkivert');
+select test.er((faktura.admin_innboks()->>'totalt')::int, 2, 'to i innboksen igjen');
+select test.er((faktura.admin_innboks(true)->>'totalt')::int, 0, 'arkivet er tomt');
+select test.feiler(format('select faktura.arkiver_innboks(%L, true)', gen_random_uuid()), 'FA404');
+
+-- Svaret (sendt gjennom Resend av API-et): lagres én gang, og står på e-posten og i lista.
+select gen_random_uuid() as s1 \gset
+select test.er(faktura.lagre_innboks_svar(:'s1', :'e1', array['svar@example.com'], null, 'Re: Spørsmål om faktura',
+  'Hei! Den kommer i dag.', 're_svar_1'), true, 'svaret er lagret');
+select test.er(faktura.lagre_innboks_svar(:'s1', :'e1', array['svar@example.com'], null, 'Re: Spørsmål om faktura',
+  'Hei! Den kommer i dag.', 're_svar_1'), false, 'det samme svaret igjen');
+select faktura.admin_innboks_epost(:'e1')->'svar' as svar \gset
+select test.er(jsonb_array_length(:'svar'::jsonb), 1, 'ett svar');
+select test.er((:'svar'::jsonb)->0->>'id', :'s1', 'svaret');
+select test.er((:'svar'::jsonb)->0->>'sendt_av', 'Innboks Admin', 'sendt av');
+select test.er((:'svar'::jsonb)->0->'til', '["svar@example.com"]'::jsonb, 'til');
+select test.er((:'svar'::jsonb)->0->'kopi', '[]'::jsonb, 'uten kopi');
+select test.er((:'svar'::jsonb)->0->>'tekst', 'Hei! Den kommer i dag.', 'teksten');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'besvart', 'true', 'besvart i lista');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'besvart', 'false', 'den andre er ikke besvart');
+select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', 'x', null)$$, gen_random_uuid()), 'FA404');
+select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, '{}', null, 'Re', 'x', null)$$, :'e1'), '23514');
+select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', '', null)$$, :'e1'), '23514');
+
 -- Den daglige jobben sletter det som er eldre enn 12 måneder, med vedleggene.
 \c :worker
 select test.er(faktura.slett_gammel_innboks(), 1, 'den gamle');
@@ -135,5 +183,6 @@ select test.feiler(format('select faktura.slett_innboks(%L)', :'e1'), 'FA404');
 
 \c :migrator
 select test.er((select count(*) from faktura.innboks_vedlegg where epost_id = :'e1'), 0::bigint, 'vedleggene er borte med e-posten');
+select test.er((select count(*) from faktura.innboks_svar where epost_id = :'e1'), 0::bigint, 'svarene er borte med e-posten');
 drop schema test cascade;
 \echo '  ok'

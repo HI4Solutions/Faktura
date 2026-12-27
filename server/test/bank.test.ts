@@ -601,7 +601,7 @@ describe.skipIf(!process.env.DATABASE_URL)("innbetalinger fra banken", () => {
     expect(await hentInnbetalinger(org, { koblingId: sbId })).toEqual({ nye: 0, koblet: 0, forslag: 0 });
     expect(kall.length).toBe(for0);
 
-    // Lagt inn under Flere kontonumre: vises med navnet derfra og leses uten ny BankID, de
+    // Lagt inn som alternativt kontonummer: vises med navnet derfra og leses uten ny BankID, de
     // siste 60 dagene. Husleien betaler faktura 3.
     husleie = (await api("POST", `/api/org/${org}/kontoer`, { navn: "Husleiekonto", kontonr: "9530.00.00003" })).data.id;
     expect(await banken(sbId)).toMatchObject({ kontoer: [{ kontonr: "95300000003", navn: "Husleiekonto" }], andre_kontoer: 0 });

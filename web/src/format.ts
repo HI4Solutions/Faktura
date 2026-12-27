@@ -8,6 +8,8 @@ export const dato = (iso: string | null | undefined) => {
 };
 
 export const orgnr = (n: string | null | undefined) => (n ? n.replace(/^(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : "");
+// Norsk kontonummer med punktum: 1234.56.78901.
+export const kontonummer = (n: string | null | undefined) => (n ? n.replace(/^(\d{4})(\d{2})(\d{5})$/, "$1.$2.$3") : "");
 
 export const iDag = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
 

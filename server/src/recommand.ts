@@ -1,6 +1,8 @@
 // Recommand (Peppol-aksesspunkt): hver organisasjon har sin egen konto og API-nøkkel
 // (Basic auth: nøkkel-ID og hemmelighet). Se https://docs.recommand.eu og kildekoden i
 // github.com/brbxai/recommand-peppol (api/send-document.ts, api/companies, api/documents).
+// Mottak (ehfMottak.ts): innboksen (dokumentene som ikke er merket som lest), dokumentet med
+// EHF-fila og det tolkede innholdet, PDF-en, og «merk som lest», som tar det ut av innboksen.
 import { config } from "./config.js";
 import { DOKUMENTTYPE, PROFIL_ID } from "./ehf.js";
 
@@ -33,13 +35,15 @@ function melding(data: any, status: number): string {
   return `Recommand svarte ${status}`;
 }
 
-async function kall(n: RecommandNokkel, metode: "GET" | "POST", sti: string, kropp?: unknown): Promise<any> {
+const autorisasjon = (n: RecommandNokkel) => `Basic ${Buffer.from(`${n.nokkelId}:${n.hemmelighet}`).toString("base64")}`;
+
+async function kall(n: RecommandNokkel, metode: "GET" | "POST" | "PUT", sti: string, kropp?: unknown): Promise<any> {
   let r: Response;
   try {
     r = await recommandFetch(`${config.recommandUrl}/api/v1${sti}`, {
       method: metode,
       headers: {
-        authorization: `Basic ${Buffer.from(`${n.nokkelId}:${n.hemmelighet}`).toString("base64")}`,
+        authorization: autorisasjon(n),
         accept: "application/json",
         ...(kropp === undefined ? {} : { "content-type": "application/json" }),
       },
@@ -102,4 +106,71 @@ export async function hentDokument(n: RecommandNokkel, dokumentId: string): Prom
 export function peppolFeil(d: SendtDokument): { kategori: string | null; melding: string | null } {
   const l = d.deliveries?.find((x) => x.channel === "peppol" && x.status === "failed");
   return { kategori: l?.failure?.category ?? null, melding: l?.failure?.message ?? null };
+}
+
+// --- Mottak -----------------------------------------------------------------------
+
+// Et innkommende dokument i innboksen (uten innholdet). type: invoice, creditNote,
+// selfBillingInvoice, selfBillingCreditNote, messageLevelResponse, invoiceResponse, unknown …
+export type InnboksDokument = {
+  id: string;
+  teamId: string;
+  companyId: string;
+  direction: "incoming" | "outgoing";
+  senderId: string;
+  receiverId: string;
+  type: string;
+  readAt: string | null;
+  createdAt: string;
+};
+// Med EHF-fila og innholdet Recommand har tolket (parsed: fakturaen, eller null for typer det
+// ikke kan tolke).
+export type MottattDokument = InnboksDokument & { xml: string | null; parsed: any };
+
+// Dokumentene som ikke er merket som lest. Ikke delt i sider: alt som ikke er merket kommer.
+export async function hentInnboks(n: RecommandNokkel, selskapId: string): Promise<InnboksDokument[]> {
+  const data = await kall(n, "GET", `/inbox?companyId=${encodeURIComponent(selskapId)}`);
+  return (data?.documents ?? []).filter((d: InnboksDokument) => d.direction === "incoming");
+}
+
+export async function hentMottatt(n: RecommandNokkel, dokumentId: string): Promise<MottattDokument> {
+  const data = await kall(n, "GET", `/documents/${encodeURIComponent(dokumentId)}`);
+  return data?.document ?? data;
+}
+
+// Tar dokumentet ut av innboksen. Å merke det igjen gjør ingenting.
+export async function merkSomLest(n: RecommandNokkel, dokumentId: string): Promise<void> {
+  await kall(n, "POST", `/documents/${encodeURIComponent(dokumentId)}/mark-as-read`, { read: true });
+}
+
+// PDF-en til dokumentet: den avsenderen la ved, eller en Recommand har laget. null når det ikke
+// finnes en (422), når avsenderen la ved flere (Recommand gir dem som zip), eller når Recommand
+// ikke klarte å lage den (500); da lager appen sin egen. Uten svar, eller med en feil som kan gå
+// over, kastes RecommandFeil, så hentingen prøves igjen senere.
+export async function hentPdf(n: RecommandNokkel, teamId: string, dokumentId: string): Promise<Uint8Array | null> {
+  let r: Response;
+  try {
+    r = await recommandFetch(`${config.recommandUrl}/api/v1/${encodeURIComponent(teamId)}/documents/${encodeURIComponent(dokumentId)}/downloadPdf`, {
+      headers: { authorization: autorisasjon(n), accept: "application/pdf" },
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (e) {
+    throw new RecommandFeil(`Fikk ikke svar fra Recommand: ${(e as Error).message}`, 0);
+  }
+  if (r.ok) {
+    const data = new Uint8Array(await r.arrayBuffer());
+    const erPdf = (r.headers.get("content-type") ?? "").includes("pdf") && Buffer.from(data.subarray(0, 5)).toString("latin1") === "%PDF-";
+    return erPdf ? data : null;
+  }
+  if ([404, 422, 500].includes(r.status)) return null;
+  const data: any = await r.json().catch(() => null);
+  throw new RecommandFeil(melding(data, r.status), r.status);
+}
+
+// Slår mottak over Peppol på eller av for selskapet (isSmpRecipient): på betyr at selskapet står
+// i Peppol-katalogen som mottaker hos Recommand. Krever at nøkkelen kan endre selskapet
+// (exchange.companies.write). Recommand melder det inn først når selskapet er verifisert.
+export async function settMottak(n: RecommandNokkel, selskapId: string, paa: boolean): Promise<RecommandSelskap> {
+  const data = await kall(n, "PUT", `/companies/${encodeURIComponent(selskapId)}`, { isSmpRecipient: paa });
+  return data?.company ?? data;
 }

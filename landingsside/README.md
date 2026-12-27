@@ -18,6 +18,7 @@ bygges ikke; filene publiseres som de er.
 | `fonter/` | Inter, Schibsted Grotesk og IBM Plex Mono (SIL Open Font License, lisensene ligger ved) |
 | `robots.txt`, `sitemap.xml`, `og-bilde.png`, `favicon.svg` | SEO og deling. `robots.txt` lar søkemotorer og KI-tjenester lese hele nettstedet, men ikke API-et; appen har `noindex` (`web/index.html`), så appens sider og adresser som ikke finnes, ikke kommer i søkemotorene |
 | `llms.txt` | Fakta om tjenesten for KI-tjenester ([llmstxt.org](https://llmstxt.org)): modulene, hvem den er laget for, spørsmålene og svarene, sikkerheten og kontakten. Bare det som står på sidene; rettes når forsiden endres |
+| `veiledninger/` | Veiledninger i PDF. `recommand-ehf.pdf`: EHF med Recommand, steg for steg (konto, selskap, verifisering og API-nøkkel hos Recommand, og oppsettet i Admin Konsoll). Appen lenker til den under Innstillinger → Faktura → EHF. Lages på nytt med `node scripts/veiledning-recommand/lag.mjs` (kilden er `veiledning.html` ved siden av, skjermbildene tas av appen med eksempeldata) |
 | `ikoner/` | Appens ikon for Hjem-skjermen: symbolet alene (laget med `scripts/lag-ikoner.mjs`, som i `web/public/ikoner`) |
 | `firebase.json` | Firebase Hosting: korte adresser (`/vilkar` → `/vilkar.html`), sikkerhetshoder (CSP på sidene), hurtigbuffer, og alt annet videre til API-et, som sender gamle lenker til appen. Med appen under `/app` får den appens regler i tillegg ([Publisering](#publisering)) |
 
