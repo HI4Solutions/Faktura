@@ -832,8 +832,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   til: React Router teller sidene i `history.state` (`idx`), så den kommer ikke etter en
   videresending (sider som erstattes) eller når man kommer tilbake fra banken eller ID-porten.
   Plassen til den står også uten den, så knappene og fanene ikke flytter seg under fingeren, og
-  fanene står i en pille midt i plassen under. Kolonnen har fargen til stripa bak statuslinjen, så
-  klokken synes; toppfeltet, innholdet, bannerne, AI-knappen og arkene holder seg til venstre for
+  fanene står i en pille midt i plassen under. Kolonnen har samme bakgrunn som appen, i lyst og
+  mørkt utseende; toppfeltet, innholdet, bannerne, AI-knappen og arkene holder seg til venstre for
   den, og den skrives ikke ut. Testet i Chromium med Playwright (`web/test/dokk.test.mjs`,
   `npm test` i `web/` og i CI): docken på 466 × 678 med det trygge området 84 px fra høyre
   (`Emulation.setSafeAreaInsetsOverride`) og `navigator.standalone`, tilbake-knappen (også etter

@@ -104,9 +104,16 @@ test("den ytre skjermen, åpnet fra hjemskjermen: docken i kolonnen til høyre",
     const dokk = side.locator(".side-dock");
     assert.equal(await dokk.isVisible(), true);
     assert.equal(await side.locator(".bunnmeny").isVisible(), false);
-    // Kolonnen: 84 px helt til høyre i hele høyden, i fargen bak statuslinjen.
+    // Kolonnen: 84 px helt til høyre i hele høyden, med samme bakgrunn som appen, i lyst og mørkt
+    // utseende.
     assert.deepEqual(await boks(dokk), { x: 382, y: 0, bredde: 84, hoyde: 678, hoyre: 466 });
-    assert.equal(await stil(dokk, "background-color"), await farge(side, "--meny-bg"));
+    const lys = await stil(dokk, "background-color");
+    assert.equal(lys, await farge(side, "--bg"));
+    assert.equal(lys, await stil(side.locator("body"), "background-color"));
+    await side.evaluate(() => document.documentElement.setAttribute("data-tema", "mork"));
+    assert.notEqual(await stil(dokk, "background-color"), lys);
+    assert.equal(await stil(dokk, "background-color"), await stil(side.locator("body"), "background-color"));
+    await side.evaluate(() => document.documentElement.setAttribute("data-tema", "lys"));
     // Siden og det som står fast, holder seg til venstre for docken.
     assert.equal(await stil(side.locator("body"), "padding-right"), "84px");
     for (const [hva, hoyre] of [
