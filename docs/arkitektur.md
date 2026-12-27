@@ -40,7 +40,9 @@ organisasjoner og kobles via `medlemmer` med en rolle.
 
 - `organisasjoner`: foretak eller regnskapsbyrå. Selgeropplysninger, kontonummer,
   standard frist og gebyr, KID, verifiseringsstatus og grenser
-- `nummerserier`: neste fakturanummer og kundenummer per organisasjon, låst med radlås
+- `nummerserier`: neste fakturanummer og kundenummer per organisasjon, låst med radlås.
+  Startnummeret settes under Innstillinger → Faktura → Fakturaoppsett til første faktura er utstedt,
+  og serien går ikke under det når fakturaer slettes (0138_startnummer.sql)
 - `medlemmer`, `invitasjoner`: brukere og roller
 - `brukere.status`: en ny konto venter (`venter`) til plattformadministratoren har godkjent
   den (`godkjent`) eller avvist den (`avvist`, med begrunnelse). Når e-postadressen er
@@ -1736,6 +1738,9 @@ og advarslene, timene per uke og ekstratimene får bare de som ser de ansatte.
 - Workeren logger inn som medlem av `faktura_system` og ser alle organisasjoner.
 - Endring av kontonummer gir hendelsen `organisasjon.kontonr_endret`. Workeren varsler
   alle eiere på e-post.
+- Andre systemer kommer inn med en nøkkel (`/api/v1`, [api.md](api.md)). Da setter API-et
+  `app.api_nokkel` i stedet for en bruker, og `faktura.kan` gir bare `les`, `skriv`, `utsted` og
+  `bokfor` i nøkkelens egen organisasjon (`0137_api_nokler.sql`). Nøkkelen er lagret som SHA-256.
 
 ### Misbruksvern uten BankID
 

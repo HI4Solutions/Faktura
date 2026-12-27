@@ -49,6 +49,15 @@ export async function somBetrodd<T>(brukerId: string, fn: (db: Db) => Promise<T>
   }, brukerId);
 }
 
+// Et annet system med en nøkkel (0137_api_nokler.sql, apiV1.ts): app.api_nokkel i stedet for en
+// bruker. RLS og faktura.kan() gir nøkkelen bare faktureringen i sin egen organisasjon.
+export async function somNokkel<T>(nokkelId: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  return transaksjon(async (db) => {
+    await db.query("select set_config('app.api_nokkel', $1, true)", [nokkelId]);
+    return fn(db);
+  });
+}
+
 // Workeren: ingen bruker; tilgangen kommer fra rollen faktura_system.
 export async function somSystem<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   return transaksjon(fn, undefined, config.systemDatabaseUrl ? (systemPool ??= new pg.Pool({ connectionString: config.systemDatabaseUrl, max: 5 })) : undefined);

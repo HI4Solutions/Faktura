@@ -14,6 +14,8 @@ import { kontaktRuter } from "./kontakt.js";
 import { lagring, leggIKo } from "./tjenester.js";
 import { passkeyInnlogging, passkeyRuter } from "./passkey.js";
 import { adminRuter, erPlattformadmin, slaOppEnhet, verifiseringRuter } from "./verifisering.js";
+import { nokkelRuter } from "./apiNokler.js";
+import { apiV1 } from "./apiV1.js";
 import { rapportRuter } from "./rapporter.js";
 import { resendWebhook } from "./resendWebhook.js";
 import { diskRuter, googleCallback } from "./googleDisk.js";
@@ -451,10 +453,13 @@ export function lagApi() {
 
   org.get("/", async (c) => {
     const o = await bruk(c, async (db) => {
-      // Med neste nummer i fakturaserien: fakturaen får det når den sendes.
+      // Med neste nummer i fakturaserien: fakturaen får det når den sendes. Startnummeret kan settes
+      // til første faktura er utstedt (0138_startnummer.sql).
       const o = await en(
         db,
-        "select o.*, s.neste_fakturanummer from faktura.organisasjoner o left join faktura.nummerserier s on s.org_id = o.id where o.id = $1",
+        `select o.*, s.neste_fakturanummer,
+                not exists (select 1 from faktura.fakturaer f where f.org_id = o.id and f.fakturanummer is not null) as kan_sette_startnummer
+           from faktura.organisasjoner o left join faktura.nummerserier s on s.org_id = o.id where o.id = $1`,
         [orgId(c)],
       );
       if (!o) throw new ApiFeil(404, "Fant ikke organisasjonen");
@@ -1448,7 +1453,11 @@ export function lagApi() {
       await bruk(c, (db) =>
         alle(
           db,
-          `select r.*, b.epost as bruker_epost from faktura.revisjonslogg r left join faktura.brukere b on b.id = r.bruker_id
+          // nokkel_navn: nøkkelen til et annet system, når det er det som gjorde endringen.
+          `select r.*, b.epost as bruker_epost, n.navn as nokkel_navn
+             from faktura.revisjonslogg r
+             left join faktura.brukere b on b.id = r.bruker_id
+             left join faktura.api_nokler n on n.id = r.api_nokkel
             where r.org_id = $1 order by r.tid desc limit 200`,
           [orgId(c)],
         ),
@@ -1456,7 +1465,11 @@ export function lagApi() {
     ),
   );
 
+  org.route("/api-nokler", nokkelRuter());
+
   api.route("/org/:org", org);
+  // Andre systemer, med nøkkel i stedet for innlogging: før /api, som krever innlogging.
+  app.route("/api/v1", apiV1());
   app.route("/api", api);
   // Adresser nettstedet ikke har selv, når det ligger alene (forhåndsvisningen, landingsside/firebase.json):
   // gamle lenker til appen (e-post, bokmerker, banken, Altinn og varsler) sendes videre til appen med
