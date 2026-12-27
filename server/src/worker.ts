@@ -11,6 +11,7 @@ import { varsleForfalte, varsleGjentakende, varsleOmHendelse } from "./varsler.j
 import { sjekkEhf } from "./peppol.js";
 import { ryddVedlegg, vedleggFiler } from "./vedlegg.js";
 import { oppdaterEhfKoblinger, sendSomEhf, sjekkEhfLevering } from "./ehfSending.js";
+import { endreEhfMottak, hentEhfMottak, planleggEhfMottak } from "./ehfMottak.js";
 import { fullforBankOkt, hentInnbetalinger, lagBankAdresse, planleggBankhenting, slettBankOkter } from "./bank.js";
 import { sendPaaminnelser } from "./paaminnelser.js";
 import { sendBursdager } from "./bursdager.js";
@@ -197,6 +198,8 @@ export async function kjorOppgave(o: Oppgave & { oppgave_id: string }) {
   if (o.type === "publisering-publiser") return startPublisering(o);
   if (o.type === "publisering-fortsett") return fortsettPublisering(o);
   if (o.type === "innboks-hent") return hentInnboksEpost(o);
+  if (o.type === "ehf-mottak-hent") return void (await hentEhfMottak(o.org_id));
+  if (o.type === "ehf-mottak-endre") return endreEhfMottak(o.org_id);
   if (o.type === "epostbekreftelse") return sendEpostbekreftelse(o);
   return sendEpost(o);
 }
@@ -761,6 +764,17 @@ export function lagWorker() {
     return c.json({ ok: true });
   });
 
+  // Mottak av EHF: se etter nye dokumenter hos Recommand, og mottaket slått på eller av.
+  app.post("/oppgaver/ehf-mottak-hent", async (c) => {
+    const o = z.object({ org_id: z.string().uuid() }).parse(await c.req.json());
+    return c.json(await hentEhfMottak(o.org_id));
+  });
+  app.post("/oppgaver/ehf-mottak-endre", async (c) => {
+    const o = z.object({ org_id: z.string().uuid() }).parse(await c.req.json());
+    await endreEhfMottak(o.org_id);
+    return c.json({ ok: true });
+  });
+
   // Rapportmodulen: rapporter på e-post til regnskapsføreren.
   app.post("/oppgaver/rapport-send", async (c) => {
     const o = z
@@ -788,7 +802,8 @@ export function lagWorker() {
   });
   // Hvert minutt: utboksen og påminnelsene. Samme hjerteslag henter fra banken på de faste
   // hentetidene (planleggingen tar hver hentetid én gang per bank), sjekker nye kunder for
-  // EHF (litt om gangen), sender bursdagsvarslene (fra kl. 08, én gang per bursdag) og sjekker
+  // EHF (litt om gangen), ser etter innkommende EHF hvert tiende minutt for organisasjonene som tar
+  // imot (ehfMottak.ts), sender bursdagsvarslene (fra kl. 08, én gang per bursdag) og sjekker
   // forespørslene om tilgang til skattekort som venter på godkjenning i Altinn, og
   // a-meldingene som venter på tilbakemelding. Krav og frister fra Skatteetaten hentes når tilgangen
   // er godkjent og hver mandag fra kl. 06 (skatteetatenKrav.ts), trekkpåleggene når tilgangen er
@@ -805,6 +820,7 @@ export function lagWorker() {
     await sendBursdager().catch((e) => logg("ERROR", "Bursdagsvarsler feilet", { feil: (e as Error).message }));
     await planleggBankhenting().catch((e) => logg("ERROR", "Planlegging av bankhenting feilet", { feil: (e as Error).message }));
     await oppdaterEhf(10, { nye: true }).catch((e) => logg("ERROR", "EHF-oppslag for nye kunder feilet", { feil: (e as Error).message }));
+    await planleggEhfMottak().catch((e) => logg("ERROR", "Planlegging av EHF-mottaket feilet", { feil: (e as Error).message }));
     await planleggTilgangssjekk().catch((e) => logg("ERROR", "Sjekk av tilgangene i Altinn feilet", { feil: (e as Error).message }));
     await planleggAmeldingssjekk().catch((e) => logg("ERROR", "Sjekk av a-meldingene feilet", { feil: (e as Error).message }));
     await planleggNavHenting().catch((e) => logg("ERROR", "Planlegging av hentingen fra NAV feilet", { feil: (e as Error).message }));

@@ -14,6 +14,7 @@ describe("rutene og funksjonene de krever", () => {
     expect(funksjonerFor("/kunder/abc/ehf").sort()).toEqual(["ehf", "faktura"]);
     expect(funksjonerFor("/fakturaer/abc/ehf").sort()).toEqual(["ehf", "faktura"]);
     expect(funksjonerFor("/fakturaer/abc")).toEqual(["faktura"]);
+    expect(funksjonerFor("/innkommende/abc/pdf")).toEqual(["faktura"]);
     expect(funksjonerFor("/ai/faktura").sort()).toEqual(["ai", "faktura"]);
     expect(funksjonerFor("/bank/hent")).toEqual(["bank"]);
     expect(funksjonerFor("/banktransaksjoner/abc/ai").sort()).toEqual(["ai", "bank"]);

@@ -15,7 +15,8 @@ import { ApiFeil } from "./feil.js";
 // på en innbetaling krever både AI og bank).
 const RUTER: [RegExp, string][] = [
   // Fakturaene, kundene, produktene og nøklene for andre systemer (og AI-fakturaen): modulen Faktura.
-  [/^\/(fakturaer|kunder|produkter|vedlegg|startnummer|api-nokler)(\/|$)/, "faktura"],
+  // De innkommende fakturaene (EHF fra leverandørene) står der også om EHF slås av senere.
+  [/^\/(fakturaer|kunder|produkter|vedlegg|startnummer|api-nokler|innkommende)(\/|$)/, "faktura"],
   [/^\/ai\/faktura(\/|$)/, "faktura"],
   [/^\/ehf(\/|$)/, "ehf"],
   [/^\/kunder\/[^/]+\/ehf$/, "ehf"],

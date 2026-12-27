@@ -25,6 +25,7 @@ import { sjekkEhf } from "./peppol.js";
 import { kundenokler, kundeSjekk, planlegg, produktnokler } from "./importer.js";
 import { MAKS_ANTALL, skrivVedlegg, vedleggFiler, vedleggRuter } from "./vedlegg.js";
 import { ehfRuter } from "./ehfRuter.js";
+import { innkommendeRuter } from "./innkommendeRuter.js";
 import { bankRuter } from "./bankRuter.js";
 import { aiRuter } from "./aiFaktura.js";
 import { assistentRuter } from "./aiAssistent.js";
@@ -538,6 +539,7 @@ export function lagApi() {
   org.route("/", rapportRuter());
   org.route("/", vedleggRuter());
   org.route("/", ehfRuter());
+  org.route("/", innkommendeRuter());
   org.route("/", bankRuter());
   org.route("/", aiRuter());
   org.route("/", assistentRuter());

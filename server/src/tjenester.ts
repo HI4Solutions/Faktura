@@ -143,6 +143,10 @@ export type Oppgave =
   // plattformadministratorene varsles første gang (varsle: adressene i ADMIN_EPOSTER, som bare
   // API-et har).
   | { type: "innboks-hent"; id: string; varsle?: string[] }
+  // Mottak av EHF (ehfMottak.ts): se etter nye dokumenter hos Recommand, og meld selskapet inn i
+  // eller ut av Peppol-katalogen når mottak slås på eller av.
+  | { type: "ehf-mottak-hent"; org_id: string }
+  | { type: "ehf-mottak-endre"; org_id: string }
   // Rapportmodulen: rapporter (CSV og PDF) på e-post til regnskapsføreren.
   | {
       type: "rapport-send";
@@ -191,6 +195,8 @@ export const OPPGAVETYPER = [
   "publisering-publiser",
   "publisering-fortsett",
   "innboks-hent",
+  "ehf-mottak-hent",
+  "ehf-mottak-endre",
   "rapport-send",
 ] as const satisfies readonly Oppgave["type"][];
 const alleOppgavetyper: Exclude<Oppgave["type"], (typeof OPPGAVETYPER)[number]> extends never ? true : never = true;
