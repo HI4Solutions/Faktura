@@ -771,19 +771,23 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   virksomheten, pensjonsleverandøren og de andre virksomhetene på Lønn → A-melding
   (`LonnAmeldingOppsett.tsx`, `?oppsett=1`). De gamle adressene (`?fane=lonn&del=skattekort`,
   `&del=amelding`, `?fane=skattekort`, `#skattekort`, `#amelding`) går dit (`flyttetTilLonn`)
-- Sidemenyen (`App.tsx`) har to nivåer. Hovedmenyen har modulene: Oversikt øverst, forsiden for
-  hver rolle (se under), Plattform (bare for plattformadministratorene), Faktura (Fakturaer, Kunder
+- Sidemenyen (`App.tsx`) har fast bredde og samme oppbygning på alle sider. Den har modulene:
+  Oversikt øverst, forsiden for hver rolle (se under), Plattform (bare for
+  plattformadministratorene), Faktura (Fakturaer, Kunder
   og Produkter), Personal (Ansatte, Vaktplan, Timer eller «Timer og ferie», Beskjeder og
   Sjekklister), Lønn (fanene på Lønn: Lønnskjøringer, A-melding, Skattekort, Sykepenger, Årsoversikt,
   Reiser og Mine lønnsslipper), Regnskap (delene av Regnskap, som `?fane=` på `/regnskap`, i gruppene Daglig:
   Bilag, Utgifter og Bank; Skatt og avgift: Mva og Skatteetaten; Avslutning: Saldobalanse,
   Periodiseringer og Årsoppgjør; Eiendeler og kontoer: Anleggsmidler, Saldoavskrivninger og
   Kontoer) og Rapporter, og nederst Konto (Innstillinger, Verifiser organisasjon for eier og
-  administrator, og Installer appen). En modul med én side er en vanlig lenke. På PC åpner en
-  modul med flere sider seg på den første, hovedmenyen blir en smal stripe med ikonene og et kort
-  navn under hvert, og undermenyen ved siden av viser sidene i modulen; den følger siden man er
-  på, kan skjules (pila øverst, eller modulen man er i) og åpnes igjen, og fanene på Regnskap
-  vises ikke på siden mens den er åpen.
+  administrator, og Installer appen). En modul med én side er en vanlig lenke. En modul med flere
+  sider foldes ut med et trykk, og sidene står da rett under den, uten ikon og med en strek ned
+  fra modulen (siden man er på, er markert på streken); et trykk til folder den sammen. Bare
+  modulen man trykker på, endres, så den blir stående der den er, og flere kan være foldet ut.
+  Modulen man går inn i, foldes ut av seg selv; folder man den sammen, står den sånn til man går
+  til en annen modul. Hvilke som er foldet ut, huskes på enheten (`sidemeny`, `useUtfoldet` i
+  `meny.tsx`), og blir lista for lang, ruller den, med siden man går til, synlig. Fanene på
+  Regnskap vises ikke på siden mens sidene står foldet ut i menyen.
   Tallet på nye beskjeder står ved modulen og siden. Lista ruller, og bunnen (utseendet, navnet og
   «Logg ut») står fast. Utseendet er én knapp (`TemaBryter.tsx`): hvert trykk bytter mellom
   systemets, lyst og mørkt utseende, først til det motsatte av det systemet viser, så til det
@@ -1702,8 +1706,7 @@ fakturadata, andre medlemmer, kollegaenes ansattkort, lønn, timer, timebank, no
 utkast i vaktplanen eller revisjonsloggen. Varsler til hele organisasjonen og
 Google Disk-kopier går ikke til ansatte. Sidemenyen deres (`App.tsx`) har Oversikt øverst (deres
 egen forside, `AnsattOversikt.tsx`) og det som ellers ligger i faner på sidene, som egne punkter i
-grupper (modulene i hovedmenyen, med sidene i undermenyen; «Timer og fravær» heter «Timer» i den
-smale menyen):
+grupper (modulene i sidemenyen, med sidene foldet ut under dem):
 
 - Vakter: Kalender (`/vakter?fane=plan&visning=turnus`, med turnusen deres som standard og hele
   kalenderen), Mine vakter, Ledige vakter, Bytte vakter (bare når vaktbytte er slått på,
