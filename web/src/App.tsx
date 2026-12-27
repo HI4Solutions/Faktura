@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { updateProfile } from "firebase/auth";
 import { hentAuth } from "./firebase";
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -37,7 +37,7 @@ import { useUlesteInnboks } from "./sider/Innboks";
 import { Sjekklister } from "./sider/Sjekklister";
 import { Lonn } from "./sider/Lonn";
 import { Regnskap } from "./sider/Regnskap";
-import { Logo, LogoIkon } from "./Logo";
+import { Logo } from "./Logo";
 import { EnkelBlankett } from "./blankett";
 import { PwaBannere, usePwa, useVarselNavigering } from "./Pwa";
 import { AppLaas } from "./Applaas";
@@ -49,39 +49,38 @@ import { useHentInnkommendeAntall, useInnkommendeAntall } from "./innkommendeAnt
 import { Innkommende } from "./sider/Innkommende";
 import { Hovedmeny } from "./hovedmeny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
-import { Menyark, PlattformKnapp, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
+import { Menyark, PlattformKnapp, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, useUtfoldet, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
 import {
   IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonEkstraTimer, IkonFaktura, IkonFerie,
   IkonFravaer, IkonHoyre, IkonInnstillinger, IkonInstaller, IkonKalender, IkonKlokke, IkonKontoplan, IkonKunder, IkonLedigeVakter, IkonLoggUt, IkonLonn, IkonMineVakter, IkonMva,
   IkonOversikt, IkonPeriodisering, IkonPerson, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
-  IkonTimebank, IkonUtgift, IkonVelg, IkonVenstre,
+  IkonTimebank, IkonUtgift, IkonVelg,
 } from "./ikoner";
 
 const orgType: Record<string, string> = { foretak: "Foretak", regnskapsbyraa: "Regnskapsbyrå", privatperson: "Privatperson" };
 
-// Sidemenyen på PC i to nivåer: modulene (Oversikt, Faktura, Personal, Lønn, Regnskap og
-// Rapporter; de ansatte har sine egne) i hovedmenyen, og sidene i modulen man er i, i undermenyen
-// ved siden av (typene og menyen på mobil: meny.tsx). Plattformen står ikke i menyen, men bak
-// tannhjulet ved navnet (PlattformKnapp, bare for plattformadministratoren).
+// Sidemenyen på PC har fast bredde og samme oppbygning på alle sider: modulene (Oversikt, Faktura,
+// Personal, Lønn, Regnskap og Rapporter; de ansatte har sine egne) under hverandre, og sidene i en
+// modul foldet ut rett under den (typene og menyen på mobil: meny.tsx). Sidene står uten ikon, med en
+// strek ned fra modulen. Plattformen står ikke i menyen, men bak tannhjulet ved navnet
+// (PlattformKnapp, bare for plattformadministratoren).
 function MenyLenke({ x }: { x: MenyPunkt }) {
   return (
     <Link to={x.til} className={x.aktiv ? "active" : undefined} aria-current={x.aktiv ? "page" : undefined}>
-      <x.Ikon />
-      {x.tekst}
+      <span className="modul-navn">{x.tekst}</span>
       <UlesteTall n={x.teller ?? 0} />
     </Link>
   );
 }
 
-// En modul i hovedmenyen: en lenke når modulen har én side, ellers en knapp som viser sidene i
-// undermenyen. Antall nye (beskjedene) står ved modulen.
+// En modul i menyen: en lenke når modulen har én side, ellers en knapp som folder sidene ut under
+// modulen eller sammen igjen. Antall nye (beskjedene) står ved modulen.
 function ModulKnapp({ m, apen, velg }: { m: Modul; apen: boolean; velg: (m: Modul) => void }) {
   const teller = nye(m);
   const innhold = (
     <>
       <m.Ikon />
-      <span className={`modul-navn${m.kort ? " lang" : ""}`}>{m.navn}</span>
-      {m.kort && <span className="modul-kort">{m.kort}</span>}
+      <span className="modul-navn">{m.navn}</span>
       <UlesteTall n={teller} />
     </>
   );
@@ -96,8 +95,7 @@ function ModulKnapp({ m, apen, velg }: { m: Modul; apen: boolean; velg: (m: Modu
       type="button"
       className={`modul${m.aktiv ? " active" : ""}${apen ? " apen" : ""}`}
       aria-expanded={apen}
-      aria-controls="undermeny"
-      title={m.navn}
+      aria-controls={apen ? `sider-${m.id}` : undefined}
       onClick={() => velg(m)}
     >
       {innhold}
@@ -108,17 +106,17 @@ function ModulKnapp({ m, apen, velg }: { m: Modul; apen: boolean; velg: (m: Modu
   );
 }
 
-// Sidene i en modul, med en overskrift der en ny gruppe begynner.
+// Sidene i en modul, foldet ut under den, med en overskrift der en ny gruppe begynner (Regnskap).
 function Undersider({ m }: { m: Modul }) {
   return (
-    <>
+    <div id={`sider-${m.id}`} className="meny-sider" role="group" aria-label={m.navn}>
       {m.punkter.map((x, i) => (
         <Fragment key={x.til}>
           {x.gruppe && x.gruppe !== m.punkter[i - 1]?.gruppe && <div className="meny-gruppenavn">{x.gruppe}</div>}
           <MenyLenke x={x} />
         </Fragment>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -204,8 +202,6 @@ function Ramme() {
   const [ny, settNy] = useState(false);
   // Menyarket på mobil (meny.tsx): «meny» er hele menyen, id-en til en modul bare sidene i den.
   const [ark, settArk] = useState<string | null>(null);
-  // Modulen undermenyen på PC viser: undefined følger siden man er på, null er lukket.
-  const [valgtModul, settValgtModul] = useState<string | null | undefined>(undefined);
   const { kanInstallere } = usePwa();
   useVarselNavigering();
   const sted = useLocation();
@@ -384,21 +380,21 @@ function Ramme() {
   // organisasjonene, driften og innboksen (fanene i Admin.tsx), bak tannhjulet ved navnet.
   const iPlattform = sted.pathname === "/admin";
 
-  // Sidemenyen: modulene i hovedmenyen (Oversikt øverst, så Faktura, Personal, Lønn, Regnskap og
-  // Rapporter; de ansatte har sine egne grupper). En modul med én side er en vanlig lenke. Konto
-  // (Innstillinger) står nederst som før.
+  // Sidemenyen: modulene (Oversikt øverst, så Faktura, Personal, Lønn, Regnskap og Rapporter; de
+  // ansatte har sine egne grupper). En modul med én side er en vanlig lenke. Konto (Innstillinger)
+  // står nederst som før.
   const punkt = (til: string, Ikon: MenyIkon, tekst: string, aktiv: boolean, teller?: number, gruppe?: string): MenyPunkt => ({ til, Ikon, tekst, aktiv, teller, gruppe });
-  const modul = (id: string, navn: string, Ikon: MenyIkon, punkter: (MenyPunkt | false | null | undefined)[], aktiv = false, kort?: string): Modul => {
+  const modul = (id: string, navn: string, Ikon: MenyIkon, punkter: (MenyPunkt | false | null | undefined)[], aktiv = false): Modul => {
     const p = punkter.filter((x): x is MenyPunkt => !!x);
-    return { id, navn, kort, Ikon, punkter: p, aktiv: aktiv || p.some((x) => x.aktiv) };
+    return { id, navn, Ikon, punkter: p, aktiv: aktiv || p.some((x) => x.aktiv) };
   };
-  // Ikonet og det korte navnet til gruppene i menyen til de ansatte.
-  const ansattModul: Record<string, [MenyIkon, string?]> = {
-    Vakter: [IkonKalender],
-    "Timer og fravær": [IkonKlokke, "Timer"],
-    Sjekklister: [IkonSjekkliste],
-    Lønn: [IkonLonn],
-    Meg: [IkonPerson],
+  // Ikonet til gruppene i menyen til de ansatte.
+  const ansattModul: Record<string, MenyIkon> = {
+    Vakter: IkonKalender,
+    "Timer og fravær": IkonKlokke,
+    Sjekklister: IkonSjekkliste,
+    Lønn: IkonLonn,
+    Meg: IkonPerson,
   };
   const forside = org?.type === "regnskapsbyraa" ? "Klienter" : "Oversikt";
   // Lønnen: fanene på Lønn som punkter (Lonn.tsx); lederen ser kjøringene først, ellers egne slipper.
@@ -460,25 +456,40 @@ function Ramme() {
           modul(
             `ansatt-${navn}`,
             navn,
-            ansattModul[navn]?.[0] ?? IkonPerson,
+            ansattModul[navn] ?? IkonPerson,
             punkter.map((x) => punkt(x.til, x.Ikon, x.tekst, x.aktiv, x.teller)),
-            false,
-            ansattModul[navn]?.[1],
           ),
         )
       : []),
   ].filter((m): m is Modul => !!m && m.punkter.length > 0);
-  // Modulen med siden man er på (med flere sider), og den undermenyen viser.
+  // Modulen med siden man er på (med flere sider).
   const aktivModul = moduler.find((m) => m.aktiv && m.punkter.length > 1)?.id ?? null;
-  const apenId = valgtModul === undefined ? aktivModul : valgtModul;
-  const apen = moduler.find((m) => m.id === apenId && m.punkter.length > 1) ?? null;
-  // I en annen modul følger undermenyen siden igjen.
-  useEffect(() => settValgtModul(undefined), [aktivModul]);
+  // Sidemenyen på PC: modulene som er foldet ut, huskes på enheten. Et trykk på en modul folder den
+  // ut eller sammen, og bare den, så det man trykker på, blir stående der det er. Modulen man går
+  // inn i, foldes ut; folder man den sammen, står den sånn til man går til en annen modul.
+  const [utfoldet, foldUt] = useUtfoldet();
+  const [sammenfoldet, settSammenfoldet] = useState<string | null>(null);
+  useEffect(() => {
+    settSammenfoldet(null);
+    if (aktivModul) foldUt(aktivModul, true);
+  }, [aktivModul, foldUt]);
+  const erUtfoldet = (m: Modul) => m.punkter.length > 1 && (utfoldet.has(m.id) || (m.id === aktivModul && sammenfoldet !== m.id));
   const velgModul = (m: Modul) => {
-    // Modulen man er i, viser eller skjuler undermenyen; en annen modul åpnes på første side.
-    if (m.id === aktivModul) return settValgtModul(apen?.id === m.id ? null : undefined);
-    nav(m.punkter[0]!.til);
+    const ut = !erUtfoldet(m);
+    foldUt(m.id, ut);
+    if (m.id === aktivModul) settSammenfoldet(ut ? null : m.id);
   };
+  const siderIMenyen = moduler.some((m) => m.id === aktivModul && erUtfoldet(m));
+  // Siden man går til, står synlig i lista (den ruller når mange moduler er foldet ut).
+  const menyliste = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const liste = menyliste.current;
+    const her = liste?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!liste || !her) return;
+    const [l, h] = [liste.getBoundingClientRect(), her.getBoundingClientRect()];
+    if (h.top < l.top) liste.scrollTop -= l.top - h.top + 8;
+    else if (h.bottom > l.bottom) liste.scrollTop += h.bottom - l.bottom + 8;
+  }, [sted.pathname, sted.search]);
 
   // Mobil (meny.tsx): siden man sist var på i hver modul, som modulen i bunnmenyen åpner.
   const [sisteSide, settSisteSide] = useState<Record<string, string>>({});
@@ -614,7 +625,7 @@ function Ramme() {
   );
 
   return (
-    <div className={`ramme${apen ? " med-undermeny" : ""}${snarvei.some((s) => s.type === "ny-faktura") ? " med-pluss" : ""}`}>
+    <div className={`ramme${siderIMenyen ? " sider-i-menyen" : ""}${snarvei.some((s) => s.type === "ny-faktura") ? " med-pluss" : ""}`}>
       {/* Mobil: logo øverst (trykk for menyen), utseende og logg ut til høyre; menyen ligger
           også i bunnmenyen («Meny»). */}
       <header className="mobiltopp">
@@ -675,48 +686,44 @@ function Ramme() {
             : undefined
         }
       />
-      {/* PC: hovedmenyen med modulene, og i en modul med flere sider blir den en smal stripe med
-          ikonene, og undermenyen ved siden av viser sidene. */}
+      {/* PC: sidemenyen står fast med samme bredde på alle sider, med modulene under hverandre og
+          sidene i modulene som er foldet ut, under dem. */}
       <div className="sidemeny">
-        <nav id="hovedmeny" className={`meny${apen ? " har-undermeny" : ""}`} aria-label="Moduler">
+        <nav id="hovedmeny" className="meny" aria-label="Moduler">
           <div className="logo">
-            <span className="logo-full">
-              <Logo />
-            </span>
-            <span className="logo-mini">
-              <LogoIkon storrelse={34} />
-            </span>
+            <Logo />
           </div>
           {orgvelger}
           {/* Lista ruller, og bunnen (utseende, navn, tannhjulet for plattformen og logg ut) står
               fast. Oversikt øverst: forsiden for hver rolle (de ansatte har sin egen,
               AnsattOversikt.tsx; et regnskapsbyrå ser klientene). */}
-          <div className="meny-liste meny-moduler">
+          <div className="meny-liste meny-moduler" ref={menyliste}>
             {moduler.map((m) => (
-              <ModulKnapp key={m.id} m={m} apen={apen?.id === m.id} velg={velgModul} />
+              <Fragment key={m.id}>
+                <ModulKnapp m={m} apen={erUtfoldet(m)} velg={velgModul} />
+                {erUtfoldet(m) && <Undersider m={m} />}
+              </Fragment>
             ))}
             {/* Konto nederst i lista, som før: Innstillinger er alltid synlig. Uten organisasjon
                 (plattformadministratoren) er det bare å installere appen. */}
             {(org || kanInstallere) && <div className="meny-seksjon">Konto</div>}
             {org && (
-              <NavLink to="/innstillinger" className="modul" title="Innstillinger">
+              <NavLink to="/innstillinger" className="modul">
                 <IkonInnstillinger />
                 <span className="modul-navn">Innstillinger</span>
               </NavLink>
             )}
             {/* Bare eier og administrator verifiserer (Verifisering.tsx), og det krever organisasjonsnummer. */}
             {org?.verifisering === "ny" && org.orgnr && org.direkte_medlem && erAdmin(org) && (
-              <NavLink to="/verifisering" className="modul" title="Verifiser organisasjon">
+              <NavLink to="/verifisering" className="modul">
                 <IkonSkjold />
-                <span className="modul-navn lang">Verifiser organisasjon</span>
-                <span className="modul-kort">Verifiser</span>
+                <span className="modul-navn">Verifiser organisasjon</span>
               </NavLink>
             )}
             {kanInstallere && (
-              <a href="#" className="modul" title="Installer appen" onClick={(e) => (e.preventDefault(), void installer())}>
+              <a href="#" className="modul" onClick={(e) => (e.preventDefault(), void installer())}>
                 <IkonInstaller />
-                <span className="modul-navn lang">Installer appen</span>
-                <span className="modul-kort">Installer</span>
+                <span className="modul-navn">Installer appen</span>
               </a>
             )}
           </div>
@@ -740,19 +747,6 @@ function Ramme() {
             </div>
           </div>
         </nav>
-        {apen && (
-          <nav id="undermeny" className="undermeny" aria-label={apen.navn}>
-            <div className="undermeny-topp">
-              <h2>{apen.navn}</h2>
-              <button type="button" className="ikon" title="Skjul menyen" aria-label={`Skjul menyen for ${apen.navn}`} onClick={() => settValgtModul(null)}>
-                <IkonVenstre storrelse={18} />
-              </button>
-            </div>
-            <div className="undermeny-liste">
-              <Undersider m={apen} />
-            </div>
-          </nav>
-        )}
       </div>
       <main className="innhold" data-modul={iPersonal ? "personal" : undefined}>
         {org && ansatt && (

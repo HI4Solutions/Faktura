@@ -1,14 +1,14 @@
 // Menyen: modulene og sidene i dem (bygges i App.tsx), og menyen på mobil.
 //
-// PC har sidemenyen i to nivåer (App.tsx). På mobil er det en bunnmeny som står fast: Oversikt,
-// opptil tre snarveier og «Meny». Snarveiene er modulene (brukeren velger hvilke), eller sidene
-// i modulen når organisasjonen bare har én modul med flere sider (Faktura: Fakturaer, plussen
-// for ny faktura og Kunder). En modul i bunnmenyen åpner siden man sist var på i den, og
-// modulen man er i, viser sidene sine i et ark. «Meny» (og logoen) åpner menyarket med alle
-// modulene og sidene med navn, et søk, kontoen og valget av moduler i bunnmenyen. Modulene og
-// kontoen er lukket til man trykker på dem (én er åpen om gangen), så arket er kort. Arkene
-// lukkes med X, ved å trykke utenfor eller ved å dra dem ned (draNed.ts).
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+// PC har en fast sidemeny med sidene i modulen foldet ut under den (App.tsx). På mobil er det en
+// bunnmeny som står fast: Oversikt, opptil tre snarveier og «Meny». Snarveiene er modulene
+// (brukeren velger hvilke), eller sidene i modulen når organisasjonen bare har én modul med
+// flere sider (Faktura: Fakturaer, plussen for ny faktura og Kunder). En modul i bunnmenyen åpner
+// siden man sist var på i den, og modulen man er i, viser sidene sine i et ark. «Meny» (og logoen)
+// åpner menyarket med alle modulene og sidene med navn, et søk, kontoen og valget av moduler i
+// bunnmenyen. Modulene og kontoen er lukket til man trykker på dem (én er åpen om gangen), så arket
+// er kort. Arkene lukkes med X, ved å trykke utenfor eller ved å dra dem ned (draNed.ts).
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDraNed } from "./draNed";
 import { IkonInnstillinger, IkonLoggUt, IkonLukk, IkonNed } from "./ikoner";
@@ -16,8 +16,7 @@ import { IkonInnstillinger, IkonLoggUt, IkonLukk, IkonNed } from "./ikoner";
 export type MenyIkon = (p: { storrelse?: number }) => ReactNode;
 // gruppe: overskriften punktet står under (Regnskap). kort: navnet i bunnmenyen på mobil.
 export type MenyPunkt = { til: string; Ikon: MenyIkon; tekst: string; kort?: string; aktiv: boolean; teller?: number; gruppe?: string };
-// kort: navnet under ikonet når hovedmenyen på PC er smal.
-export type Modul = { id: string; navn: string; kort?: string; Ikon: MenyIkon; punkter: MenyPunkt[]; aktiv: boolean };
+export type Modul = { id: string; navn: string; Ikon: MenyIkon; punkter: MenyPunkt[]; aktiv: boolean };
 
 export const initialer = (navn: string) =>
   navn
@@ -98,6 +97,39 @@ export function useBunnValg(org: string | undefined): [string[] | null, (v: stri
     }
   };
   return [valg, lagre];
+}
+
+// Modulene som er foldet ut i sidemenyen på PC (App.tsx). Lagres på enheten, det samme i alle
+// organisasjonene, så menyen ser ut som sist neste gang appen åpnes.
+const SIDEMENY = "sidemeny";
+export function useUtfoldet(): [ReadonlySet<string>, (id: string, ut: boolean) => void] {
+  const [utfoldet, settUtfoldet] = useState<ReadonlySet<string>>(() => {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(SIDEMENY) ?? "[]");
+      return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEMENY, JSON.stringify([...utfoldet]));
+    } catch {
+      /* uten lagring (privat nettleser) gjelder det til appen lukkes */
+    }
+  }, [utfoldet]);
+  const foldUt = useCallback(
+    (id: string, ut: boolean) =>
+      settUtfoldet((s) => {
+        if (s.has(id) === ut) return s;
+        const ny = new Set(s);
+        if (ut) ny.add(id);
+        else ny.delete(id);
+        return ny;
+      }),
+    [],
+  );
+  return [utfoldet, foldUt];
 }
 
 // --- Menyarket ----------------------------------------------------------------------------

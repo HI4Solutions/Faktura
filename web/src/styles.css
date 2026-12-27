@@ -148,9 +148,8 @@ strong { font-weight: 650; }
 ::selection { background: var(--aksent-ring); }
 
 /* --------------------------------------------------------------------------
-   Oppsett: mørk sidemeny + innhold. Sidemenyen har to nivåer (App.tsx): hovedmenyen med
-   modulene, og i en modul med flere sider blir den en smal stripe med ikonene, med undermenyen
-   (sidene i modulen) ved siden av.
+   Oppsett: mørk sidemeny + innhold. Sidemenyen har fast bredde og samme oppbygning på alle sider
+   (App.tsx): modulene under hverandre, og sidene i en modul foldet ut rett under den.
    -------------------------------------------------------------------------- */
 .ramme { display: grid; grid-template-columns: auto 1fr; min-height: 100vh; }
 .sidemeny { position: sticky; top: 0; height: 100vh; align-self: start; display: flex; z-index: 20; }
@@ -160,17 +159,18 @@ strong { font-weight: 650; }
   width: 256px; height: 100%; overflow: hidden; z-index: 20;
 }
 .meny .logo { margin: 4px 8px 20px; flex: none; }
-.meny .logo-mini { display: none; }
 .meny .orgvelger { flex: none; }
 /* Lista ruller (rullefeltet helt ut i kanten), og bunnen står fast under den. */
 .meny-liste {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px;
   margin: 0 -14px; padding: 2px 14px 14px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
+/* Punktene beholder høyden sin: blir lista for lang, ruller den i stedet for å klemme dem. */
+.meny-liste > * { flex: none; }
 .meny-fot { flex: none; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
 /* Konto nederst i lista (Innstillinger og de andre): en vanlig overskrift, ikke en nedtrekk. */
 .meny-seksjon { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--meny-dempet); margin: 16px 10px 6px; font-weight: 600; }
-/* Modulene i hovedmenyen: ikon og navn, og en pil på dem med flere sider (de vises i undermenyen). */
+/* Modulene i menyen: ikon og navn, og en pil på dem med flere sider (sidene foldes ut under). */
 .meny .modul {
   display: flex; align-items: center; gap: 11px; width: 100%; min-height: 0; padding: 9px 10px; border: 0; border-radius: 9px;
   background: transparent; box-shadow: none; color: var(--meny-tekst); font: inherit; font-size: 0.93rem; font-weight: 500;
@@ -184,11 +184,25 @@ strong { font-weight: 650; }
 .meny .modul.active { background: var(--meny-aktiv-bg); color: var(--meny-aktiv); box-shadow: inset 2px 0 0 #7d9bff; }
 .meny .modul.active svg { opacity: 1; color: #9db4ff; }
 .modul-navn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.modul-kort { display: none; }
 .meny .modul .modul-pil { display: flex; flex: none; color: var(--meny-dempet); }
-.meny .modul .modul-pil svg { opacity: 1; color: inherit; }
-/* Gruppene i en modul (Regnskap) i undermenyen. */
-.meny-gruppenavn { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 600; color: var(--dempet); margin: 14px 10px 4px; }
+.meny .modul .modul-pil svg { opacity: 1; color: inherit; transition: transform .15s; }
+.meny .modul.apen .modul-pil svg { transform: rotate(90deg); }
+/* Modulen man er i, med sidene foldet ut: bare uthevet, for siden man er på, står markert under. */
+.meny .modul.active.apen { background: transparent; box-shadow: none; color: #fff; }
+.meny .modul.active.apen:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); }
+/* Sidene i modulen, foldet ut under den: uten ikon, med en strek ned fra ikonet til modulen, og
+   siden man er på markert på streken. Gruppene (Regnskap) har en liten overskrift. */
+.meny-sider {
+  display: flex; flex-direction: column; gap: 1px; flex: none;
+  margin: 1px 0 8px 19px; padding-left: 11px; border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+.meny .meny-sider a { position: relative; padding: 7px 10px; font-size: 0.88rem; }
+.meny .meny-sider a.active { box-shadow: none; }
+.meny .meny-sider a.active::before {
+  content: ""; position: absolute; left: -13px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: #7d9bff;
+}
+.meny-gruppenavn { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 600; color: var(--meny-dempet); margin: 12px 10px 4px; }
+.meny-sider .meny-gruppenavn:first-child { margin-top: 6px; }
 .meny a {
   display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 9px;
   color: var(--meny-tekst); text-decoration: none; font-size: 0.93rem; font-weight: 500;
@@ -253,60 +267,9 @@ strong { font-weight: 650; }
 .meny-tema .temaknapp:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
 .mobiltopp .temaknapp-navn { display: none; }
 
-/* Undermenyen: sidene i modulen, på lys bunn ved siden av den smale hovedmenyen (på mobil i
-   skuffen). */
-.undermeny {
-  display: flex; flex-direction: column; width: 244px; height: 100%; padding: 22px 12px 16px;
-  background: var(--flate); border-right: 1px solid var(--kant); animation: undermeny-inn .16s ease-out;
-}
-.undermeny-topp { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px 10px; flex: none; }
-.undermeny-topp h2 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
-.undermeny-topp button.ikon {
-  width: 30px; height: 30px; min-height: 30px; padding: 0; justify-content: center; border-color: transparent;
-  background: transparent; box-shadow: none; color: var(--dempet);
-}
-.undermeny-topp button.ikon:hover:not(:disabled) { background: var(--flate-2); border-color: var(--kant); color: var(--tekst); }
-.undermeny-liste {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px;
-  margin: 0 -12px; padding: 0 12px 12px; scrollbar-width: thin;
-}
-.undermeny-liste .meny-gruppenavn:first-child { margin-top: 4px; }
-.undermeny a {
-  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--tekst-2);
-  text-decoration: none; font-size: 0.92rem; font-weight: 500; transition: background .15s, color .15s;
-}
-.undermeny a svg { flex: none; color: var(--dempet); }
-.undermeny a:hover { background: var(--flate-2); color: var(--tekst); text-decoration: none; }
-.undermeny a.active { background: var(--aksent-lys); color: var(--aksent); font-weight: 600; }
-.undermeny a.active svg { color: var(--aksent); }
-
-/* Hovedmenyen som smal stripe: ikonene med det korte navnet under (på mobil bare ikonene), bare
-   symbolet i logoen og forbokstavene til organisasjonen (velgeren ligger over dem). Modulen
-   undermenyen viser, er markert (på mobil kan det være en annen enn den man er i). */
-.meny.har-undermeny { width: 80px; padding: 16px 8px; }
-.meny.har-undermeny .logo { margin: 2px auto 14px; }
-.meny.har-undermeny .logo-full { display: none; }
-.meny.har-undermeny .logo-mini { display: block; }
-.meny.har-undermeny .orgvelger { justify-content: center; padding: 6px 0; margin-bottom: 8px; background: transparent; border-color: transparent; }
-.meny.har-undermeny .orgvelger > div, .meny.har-undermeny .orgvelger .pil { display: none; }
-.meny.har-undermeny .meny-liste { margin: 0 -8px; padding: 2px 8px 10px; }
-.meny.har-undermeny .modul {
-  position: relative; flex-direction: column; justify-content: center; gap: 5px; padding: 9px 2px 8px;
-  font-size: 0.64rem; font-weight: 600; letter-spacing: 0.01em; text-align: center;
-}
-.meny.har-undermeny .modul.apen { background: rgba(255, 255, 255, 0.1); color: #fff; }
-.meny.har-undermeny .modul.apen svg { opacity: 1; }
-.meny.har-undermeny .modul .modul-navn { flex: none; max-width: 100%; }
-.meny.har-undermeny .modul .modul-navn.lang, .meny.har-undermeny .modul .modul-pil { display: none; }
-.meny.har-undermeny .modul-kort { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meny.har-undermeny .modul .ulest-tall { position: absolute; top: 3px; right: 12px; }
-.meny.har-undermeny .meny-seksjon { height: 1px; margin: 10px 10px; overflow: hidden; font-size: 0; background: rgba(255, 255, 255, 0.08); }
-.meny.har-undermeny .meny-tema, .meny.har-undermeny .bunn .hvem { display: none; }
-.meny.har-undermeny .bunn { flex-direction: column; gap: 8px; padding-top: 12px; }
-@keyframes undermeny-inn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
-/* Fanene på en side som står i undermenyen (Regnskap), vises ikke to ganger på PC. */
+/* Fanene på en side (Regnskap) vises ikke to ganger på PC: ikke når sidene står foldet ut i menyen. */
 @media (min-width: 861px) {
-  .ramme.med-undermeny .meny-faner { display: none; }
+  .ramme.sider-i-menyen .meny-faner { display: none; }
 }
 
 /* Logoen i toppfeltet åpner menyen. */
@@ -773,7 +736,6 @@ button.oye:active:not(:disabled) { transform: none; }
 :root:not([data-tema="mork"]) .mobiltopp, :root:not([data-tema="mork"]) .meny .logo { --logo-farge: #0d1530; --logo-kile: #2f56d8; }
 @media (min-width: 861px) {
   :root:not([data-tema="mork"]) .meny .logo { margin: -18px -14px 14px; padding: 20px 22px 16px; background: #fcfcfd; border-bottom: 3px double #2f56d8; }
-  :root:not([data-tema="mork"]) .meny.har-undermeny .logo { margin: -16px -8px 12px; padding: 16px 0 13px; display: flex; justify-content: center; }
 }
 @media (max-width: 860px) {
   :root:not([data-tema="mork"]) .mobiltopp {
