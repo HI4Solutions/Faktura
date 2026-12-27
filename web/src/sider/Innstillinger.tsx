@@ -13,7 +13,7 @@ import { BankKobling, kontoerEndret } from "./Bank";
 import { BokforingOppsett } from "./LonnBokforing";
 import { AGA_SONER } from "./LonnAmeldingOppsett";
 import { oppdaterLegitimasjon, passkeyHer } from "../applaas";
-import { forberedVelger, velgMappe } from "../googleVelger";
+import { forberedVelger, velgMappe, type VelgerOppsett } from "../googleVelger";
 import { erAvbrutt, foreslattNavn, leggTilPasskey, passkeyFeil, stotterPasskey } from "../passkey";
 import { SlettOrganisasjon } from "../slettOrg";
 import type { Avtaler } from "../avtaler";
@@ -1349,13 +1349,22 @@ function Passkeys() {
   );
 }
 
+// Google Disk: Google-kontoene brukeren har koblet til (privat og jobb), og for hver organisasjon om
+// fakturaene kopieres, til hvilken konto og til hvilken mappe (en mappe brukeren velger i Google
+// Picker, eller «Admin Konsoll/<organisasjon>/<år>»). Serveren: googleDisk.ts.
+type DiskKonto = { id: string; google_epost: string | null; status: "aktiv" | "feil"; siste_feil: string | null };
+type DiskOrg = { id: string; navn: string; direkte_medlem: boolean; aktiv: boolean; konto: string | null; mappe: string | null; feil: string | null; sist_kopiert: string | null };
+type DiskOppsett = { tilgjengelig: boolean; velger: VelgerOppsett | null; kontoer: DiskKonto[]; organisasjoner: DiskOrg[] };
+
+const NY_KONTO = "ny";
+
 function GoogleDisk() {
   const { meg } = useKonto();
-  const { data, last, feil } = useData(() => hent("/disk"), []);
+  const { data, last, feil } = useData(() => hent<DiskOppsett>("/disk"), []);
   const h = useHandling();
   const resultat = new URLSearchParams(window.location.search).get("disk");
 
-  const velger = data?.kobling && data.velger;
+  const velger = data?.kontoer.length ? data.velger : null;
   const [velgerFeil, settVelgerFeil] = useState<string>();
   useEffect(() => {
     if (velger) forberedVelger().catch((e) => settVelgerFeil(e.message));
@@ -1363,106 +1372,176 @@ function GoogleDisk() {
 
   if (feil) return <Feil melding={feil} />;
   if (!data) return <Laster />;
+  const { kontoer } = data;
   // Uten noen organisasjon med Google Disk (funksjonene i Plattform) vises det bare for å koble fra
-  // en kobling som finnes.
-  if ((!data.tilgjengelig && !data.kobling) || (!data.kobling && !(meg?.organisasjoner ?? []).some((o) => harFunksjon(o, "google_disk"))))
+  // kontoer som er koblet til.
+  if ((!data.tilgjengelig && !kontoer.length) || (!kontoer.length && !(meg?.organisasjoner ?? []).some((o) => harFunksjon(o, "google_disk"))))
     return (
       <div className="kort">
         <h2 style={{ marginTop: 0 }}>Google Disk</h2>
         <p className="dempet">Kopiering av fakturaene til Google Disk er ikke slått på for organisasjonene dine.</p>
       </div>
     );
-  const k = data.kobling;
 
-  const byttMappe = () =>
+  const kontonavn = (k: DiskKonto) => k.google_epost ?? "Google-konto";
+  const epostFor = (id: string | null) => kontoer.find((k) => k.id === id)?.google_epost ?? undefined;
+  // Til Google for å koble til en konto: { org } kopierer organisasjonen dit, { konto } kobler den til på nytt.
+  const koble = (valg: { org?: string; konto?: string } = {}) =>
+    h.kjor(async () => {
+      window.location.href = (await api("POST", "/disk/start", valg)).url;
+    });
+  const settOrg = (o: DiskOrg, valg: { aktiv: boolean; konto?: string }) => h.kjor(() => api("PUT", `/disk/organisasjoner/${o.id}`, valg)).then(last);
+  const velgMappeFor = (o: DiskOrg) =>
     h
       .kjor(async () => {
-        const mappe = await velgMappe(data.velger, k.google_epost ?? undefined);
-        if (mappe) await api("PUT", "/disk/mappe", mappe);
+        const mappe = await velgMappe(data.velger!, epostFor(o.konto));
+        if (mappe) await api("PUT", `/disk/organisasjoner/${o.id}/mappe`, mappe);
       })
       .then(last);
-  const standardMappe = () =>
-    confirm("Bruke en ny mappe «Admin Konsoll» øverst i Disk? Fakturaene kopieres dit på nytt.") &&
-    h.kjor(() => api("PUT", "/disk/mappe", { standard: true })).then(last);
+  const standardFor = (o: DiskOrg) =>
+    confirm(`Kopiere fakturaene fra ${o.navn} til «Admin Konsoll / ${o.navn} / år» i stedet? De kopieres dit på nytt.`) &&
+    h.kjor(() => api("PUT", `/disk/organisasjoner/${o.id}/mappe`, { standard: true })).then(last);
+  const kobleFra = (k: DiskKonto) => {
+    const orgs = data.organisasjoner.filter((o) => o.aktiv && o.konto === k.id).map((o) => o.navn);
+    const hva = orgs.length ? ` ${orgs.join(", ")} slutter å kopieres dit.` : "";
+    return (
+      confirm(`Koble fra ${kontonavn(k)}?${hva} Filer som allerede er kopiert, blir liggende.`) &&
+      h.kjor(() => api("DELETE", `/disk/kontoer/${k.id}`)).then(last)
+    );
+  };
 
   const meldinger: Record<string, [string, string]> = {
     ok: ["ok", "Google Disk er koblet til. Fakturaene kopieres nå, også de som er sendt tidligere."],
+    konto: ["ok", "Google-kontoen er koblet til. Velg den for organisasjonene som skal kopieres dit."],
     avbrutt: ["info", "Koblingen ble avbrutt."],
     feil: ["feil", "Koblingen mot Google Disk feilet. Prøv igjen."],
     "mangler-tilgang": ["feil", "Google ga ikke varig tilgang. Fjern Admin Konsoll under myaccount.google.com/permissions og prøv igjen."],
   };
-  const koble = () => h.kjor(async () => (window.location.href = (await api("POST", "/disk/start")).url));
 
   return (
     <div className="kort">
       <h2 style={{ marginTop: 0 }}>Google Disk</h2>
       <p className="dempet liten">
-        Få en kopi av fakturaer og kreditnotaer i din egen Google Disk, privat eller jobb. Velger du en egen mappe, legges fakturaene rett i
-        den; ellers i «Admin Konsoll» med undermapper per organisasjon og år. Appen får bare tilgang til mappen du velger og filene den selv lager.
+        Få en kopi av fakturaer og kreditnotaer i Google Disk. Hver organisasjon kan ha sin egen mappe og sin egen Google-konto, privat eller
+        jobb. Velger du en mappe, legges fakturaene rett i den; ellers i «Admin Konsoll» med undermapper per organisasjon og år. Appen får bare
+        tilgang til mappene du velger og filene den selv lager.
       </p>
       {resultat && meldinger[resultat] && <div className={`melding ${meldinger[resultat][0]}`}>{meldinger[resultat][1]}</div>}
-      {!k ? (
-        <button className="primar" disabled={h.opptatt} onClick={koble}>
+      {!kontoer.length ? (
+        <button className="primar" disabled={h.opptatt} onClick={() => koble()}>
           Koble til Google Disk
         </button>
       ) : (
         <>
-          <p>
-            <span className={`merke ${k.status === "aktiv" ? "merke-ok" : "merke-fare"}`}>{k.status === "aktiv" ? "Koblet til" : "Feil"}</span>{" "}
-            {k.google_epost}
-            {k.siste_feil && <span className="dempet liten"> · {k.siste_feil}</span>}
-          </p>
-          <p>
-            Mappe: <strong>{k.rotmappe_navn ?? "Admin Konsoll"}</strong>
-            {k.undermapper ? (
-              <span className="dempet liten"> / organisasjon / år</span>
-            ) : (
-              <span className="dempet liten"> · fakturaene legges rett i mappen</span>
-            )}
-          </p>
-          {velger && (
-            <div className="knapper" style={{ marginBottom: 12 }}>
-              <button disabled={h.opptatt || Boolean(velgerFeil)} onClick={byttMappe}>
-                Velg mappe …
-              </button>
-              {!k.undermapper && (
-                <button className="lenke" disabled={h.opptatt} onClick={standardMappe}>
-                  Bruk standardmappe
-                </button>
-              )}
-            </div>
-          )}
+          <h3 className="disk-tittel">Organisasjonene</h3>
+          {data.organisasjoner.length === 0 && <p className="dempet liten">Ingen av organisasjonene dine har Google Disk slått på.</p>}
+          <ul className="disk-orgs">
+            {data.organisasjoner.map((o) => (
+              <li key={o.id} className={`disk-org${o.aktiv ? " aktiv" : ""}`}>
+                <label className="disk-org-valg">
+                  <input type="checkbox" checked={o.aktiv} disabled={h.opptatt} onChange={(e) => settOrg(o, { aktiv: e.target.checked })} />
+                  <span>
+                    <strong>{o.navn}</strong>
+                    {!o.direkte_medlem && <span className="dempet"> (klient)</span>}
+                    {o.aktiv && o.sist_kopiert && <span className="dempet liten"> · sist kopiert {dato(o.sist_kopiert)}</span>}
+                  </span>
+                </label>
+                {o.aktiv && (
+                  <div className="disk-org-oppsett">
+                    <label className="disk-felt">
+                      <span className="dempet liten">Google-konto</span>
+                      <select
+                        value={o.konto ?? ""}
+                        disabled={h.opptatt}
+                        onChange={(e) => (e.target.value === NY_KONTO ? koble({ org: o.id }) : settOrg(o, { aktiv: true, konto: e.target.value }))}
+                      >
+                        {kontoer.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {kontonavn(k)}
+                            {k.status !== "aktiv" ? " (feil)" : ""}
+                          </option>
+                        ))}
+                        <option value={NY_KONTO}>En annen Google-konto …</option>
+                      </select>
+                    </label>
+                    <div className="disk-felt">
+                      <span className="dempet liten">Mappe</span>
+                      <div className="disk-mappe">
+                        {o.mappe ? (
+                          <span>
+                            <strong>{o.mappe}</strong>
+                            <span className="dempet liten"> · fakturaene legges rett i mappen</span>
+                          </span>
+                        ) : (
+                          <span>
+                            <strong>Admin Konsoll</strong>
+                            <span className="dempet liten">
+                              {" "}
+                              / {o.navn} / år
+                            </span>
+                          </span>
+                        )}
+                        <span className="knapper">
+                          {data.velger && (
+                            <button type="button" disabled={h.opptatt || Boolean(velgerFeil)} onClick={() => velgMappeFor(o)}>
+                              Velg mappe …
+                            </button>
+                          )}
+                          {o.mappe && (
+                            <button type="button" className="lenke" disabled={h.opptatt} onClick={() => standardFor(o)}>
+                              Bruk standardmappe
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                    {o.feil && (
+                      <div className="melding feil med-knapp">
+                        <span>{o.feil}</span>
+                        <button type="button" disabled={h.opptatt} onClick={() => settOrg(o, { aktiv: true })}>
+                          Prøv igjen
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
           <Feil melding={velgerFeil} />
-          <p className="dempet liten" style={{ marginBottom: 4 }}>
-            Kopier fakturaer fra:
-          </p>
-          {data.organisasjoner.map((o: any) => (
-            <label key={o.id} style={{ marginBottom: 4 }}>
-              <input
-                type="checkbox"
-                checked={o.aktiv}
-                disabled={h.opptatt}
-                onChange={(e) => h.kjor(() => api("PUT", `/disk/organisasjoner/${o.id}`, { aktiv: e.target.checked })).then(last)}
-              />
-              {o.navn}
-              {!o.direkte_medlem && <span className="dempet"> (klient)</span>}
-              {o.sist_kopiert && <span className="dempet liten"> · sist kopiert {dato(o.sist_kopiert)}</span>}
-            </label>
-          ))}
-          <div className="knapper" style={{ marginTop: 8 }}>
-            {k.status !== "aktiv" && (
-              <button className="primar" disabled={h.opptatt} onClick={koble}>
-                Koble til på nytt
-              </button>
-            )}
-            <button
-              className="fare"
-              disabled={h.opptatt}
-              onClick={() => confirm("Koble fra Google Disk? Filer som allerede er kopiert, blir liggende.") && h.kjor(() => api("DELETE", "/disk")).then(last)}
-            >
-              Koble fra
-            </button>
-          </div>
+
+          <h3 className="disk-tittel">Google-kontoene</h3>
+          <ul className="disk-kontoer">
+            {kontoer.map((k) => {
+              const antall = data.organisasjoner.filter((o) => o.aktiv && o.konto === k.id).length;
+              return (
+                <li key={k.id}>
+                  <span className="disk-konto">
+                    <span className={`merke ${k.status === "aktiv" ? "merke-ok" : "merke-fare"}`}>{k.status === "aktiv" ? "Koblet til" : "Feil"}</span>{" "}
+                    <strong>{kontonavn(k)}</strong>
+                    <span className="dempet liten">
+                      {" "}
+                      · {antall === 0 ? "ingen organisasjoner" : antall === 1 ? "1 organisasjon" : `${antall} organisasjoner`}
+                    </span>
+                    {k.siste_feil && <span className="dempet liten disk-kontofeil">{k.siste_feil}</span>}
+                  </span>
+                  <span className="knapper">
+                    {k.status !== "aktiv" && (
+                      <button className="primar" disabled={h.opptatt} onClick={() => koble({ konto: k.id })}>
+                        Koble til på nytt
+                      </button>
+                    )}
+                    <button className="fare" disabled={h.opptatt} onClick={() => kobleFra(k)}>
+                      Koble fra
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <button disabled={h.opptatt} onClick={() => koble()}>
+            Koble til en Google-konto til
+          </button>
         </>
       )}
       <Feil melding={h.feil} />

@@ -1325,6 +1325,22 @@ tr.ulest td:first-child, .liste-rad.ulest .tittel { font-weight: 650; }
 .innboks-str { flex: none; white-space: nowrap; font-weight: 450; }
 .innboks-vedlegg li > :last-child { white-space: nowrap; }
 .innboks-knapper { margin-top: 16px; }
+/* Google Disk (Min konto): organisasjonene med konto og mappe, og Google-kontoene. */
+.disk-tittel { margin: 18px 0 8px; font-size: 1rem; }
+.disk-orgs, .disk-kontoer { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.disk-org { border: 1px solid var(--kant); border-radius: var(--radius-s); padding: 10px 12px; }
+.disk-org.aktiv { background: var(--flate-2); }
+.disk-org-valg { display: flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; }
+.disk-org-valg input { width: auto; margin: 0; flex: none; }
+.disk-org-oppsett { display: grid; gap: 10px; margin: 10px 0 2px 28px; }
+.disk-felt { display: grid; gap: 4px; margin: 0; }
+.disk-felt select { max-width: 26rem; }
+.disk-mappe { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.disk-org .melding { margin: 0; }
+.disk-kontoer li { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--kant); border-radius: var(--radius-s); }
+.disk-konto { min-width: 0; overflow-wrap: anywhere; }
+.disk-kontofeil { display: block; margin-top: 4px; }
+@media (max-width: 560px) { .disk-org-oppsett { margin-left: 0; } }
 /* Innboks og Arkiv, og knappene ved siden av hver e-post (arkiver eller flytt tilbake, og slett). */
 .innboks-faner { margin-bottom: 10px; }
 .innboks-tall { margin: 0 0 10px; }

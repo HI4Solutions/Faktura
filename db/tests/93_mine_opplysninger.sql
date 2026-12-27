@@ -41,8 +41,10 @@ insert into faktura.passkeys (id, bruker_id, offentlig_nokkel, teller, navn, rp_
 values ('passkey-kari', :'u_k', '\xdeadbeef', 0, 'Karis telefon', 'adminkonsoll.no');
 insert into faktura.push_abonnementer (bruker_id, endpoint, p256dh, auth, enhet)
 values (:'u_k', 'https://push.test/hemmelig-endepunkt', repeat('hemmeligPnokkel', 6), 'hemmeligAuth1234', 'iPhone');
-insert into faktura.disk_koblinger (bruker_id, google_epost, status, hemmelighet_kryptert, rotmappe, rotmappe_navn)
-values (:'u_k', 'kari@gmail.test', 'aktiv', '\xc0ffee', 'mappe-id-hemmelig', 'Admin Konsoll');
+insert into faktura.disk_koblinger (bruker_id, google_epost, status, hemmelighet_kryptert, rotmappe)
+values (:'u_k', 'kari@gmail.test', 'aktiv', '\xc0ffee', 'mappe-id-hemmelig') returning id as disk \gset
+insert into faktura.disk_organisasjoner (bruker_id, org_id, kobling_id, valgt_mappe, valgt_mappe_navn)
+values (:'u_k', :'org', :'disk', 'valgt-mappe-hemmelig', 'Regnskap');
 
 \c :api
 select set_config('app.bruker_id', :'u_k', false);
@@ -54,7 +56,9 @@ select test.er((select string_agg(x ->> 'navn' || ':' || (x ->> 'rolle'), ',') f
 select test.er((:'d'::jsonb #>> '{avtaler_godtatt,0,databehandleravtale}'), '1.1', 'avtalene hun godtok');
 select test.er((:'d'::jsonb #>> '{passkeys,0,navn}'), 'Karis telefon', 'passkeyen');
 select test.er((:'d'::jsonb #>> '{push_varsler,enheter,0,enhet}'), 'iPhone', 'enheten med push-varsler');
-select test.er((:'d'::jsonb #>> '{google_disk,google_epost}'), 'kari@gmail.test', 'Google Disk-koblingen');
+select test.er((:'d'::jsonb #>> '{google_disk,0,google_epost}'), 'kari@gmail.test', 'Google Disk-kontoen');
+select test.er((:'d'::jsonb #>> '{google_disk,0,organisasjoner,0,organisasjon}') || ' → ' || (:'d'::jsonb #>> '{google_disk,0,organisasjoner,0,mappe}'),
+               'Innsyn AS → Regnskap', 'organisasjonen og mappen den kopieres til');
 select test.er((:'d'::jsonb #>> '{invitasjoner,0,organisasjon}'), 'Per Annen AS', 'invitasjonen til adressen hennes');
 select test.er((:'d'::jsonb -> 'ansattkort'), '[]'::jsonb, 'ingen ansattkort');
 -- Hemmelighetene er ikke med.
