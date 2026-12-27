@@ -116,7 +116,12 @@ avsenderen som svaradresse) og DMARC-rapportene (adressen i `rua`). Slik går de
    avsenderen at e-posten er åpnet). Vedleggene lastes bare ned som filer.
 4. Ved siden av hver e-post i lista er det knapper for å arkivere og slette (slett spør først).
    Arkivert e-post er lest og ligger under fanen Arkiv, der knappen flytter den tilbake til
-   innboksen; tallet i menyen teller bare uleste e-poster i innboksen.
+   innboksen; tallet i menyen teller bare uleste e-poster i innboksen. Foran hver e-post er det en
+   avkrysning, og over lista «Velg alle» (med Shift velges alle mellom to). For de avkryssede er det
+   knapper for å merke dem som lest eller ulest, arkivere dem (i arkivet: flytte dem tilbake til
+   innboksen) og slette dem, alle på én gang (`behandle_innboks`). E-post som en annen
+   plattformadministrator har slettet i mellomtiden, hoppes over, og appen sier hvor mange som ble
+   endret.
 5. «Svar» i e-posten åpner et skjema med mottakeren (svaradressen når e-posten har en, ellers
    avsenderen), kopi, emnet («Re: …») og svaret. Svaret sendes gjennom Resend fra Admin Konsoll
    (`EPOST_AVSENDER`, vanligvis `post@adminkonsoll.no`) med `post@adminkonsoll.no` som svaradresse,
@@ -142,8 +147,8 @@ plattformadministrator skriver det, så det kan ikke oppstå en løkke av e-post
 25 MB per e-post); større vedlegg står i lista med navn og størrelse og kan hentes i Resend.
 E-posten, vedleggene og svarene slettes etter 12 måneder, også i arkivet (den daglige jobben,
 `slett_gammel_innboks`), og plattformadministratoren kan slette en e-post før det. Tabellene
-`innboks`, `innboks_vedlegg` og `innboks_svar` (`0132_innboks.sql`, `0140_innboks_arkiv_svar.sql`)
-kan ikke leses av API-et direkte, bare gjennom funksjonene, og de for plattformadministratorene
+`innboks`, `innboks_vedlegg` og `innboks_svar` (`0132_innboks.sql`, `0140_innboks_arkiv_svar.sql`,
+`0142_innboks_flere.sql`) kan ikke leses av API-et direkte, bare gjennom funksjonene, og de for plattformadministratorene
 krever en betrodd forespørsel (`er_betrodd`).
 
 ## Tilbakeadressene hos tjenestene

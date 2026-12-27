@@ -411,6 +411,53 @@ describe.skipIf(!process.env.DATABASE_URL)("innboksen for plattformen", () => {
     expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: true })).status).toBe(404);
   });
 
+  it("flere på én gang: merker de valgte som lest og ulest, arkiverer, flytter tilbake og sletter dem", async () => {
+    const emner = ["én", "to", "tre"].map((n) => `Flere ${n} ${k}`);
+    for (const [n, emne] of emner.entries()) {
+      const e: Epost = { from: "Kari Kunde <kari@example.com>", to: ["post@adminkonsoll.no"], cc: null, reply_to: null, subject: emne, text: "Hei!", html: null, attachments: [] };
+      resend.eposter.set(`re_${k}_flere_${n}`, e);
+      await webhook(melding(`re_${k}_flere_${n}`, e));
+    }
+    await kjorKo();
+    const [a, b, c] = await Promise.all(emner.map(finn));
+    const ider: string[] = [a.id, b.id, c.id];
+    const flere = (hvem: string, kropp: unknown) => kall("POST", "/api/admin/innboks/flere", hvem, kropp);
+    const uleste = async () => (await kall("GET", "/api/admin/innboks/uleste", admin)).data.uleste as number;
+    const forst = await uleste();
+
+    expect((await flere(vanlig, { ider, handling: "lest" })).status).toBe(403);
+    expect(await flere(admin, { ider: [], handling: "lest" })).toMatchObject({ status: 400, data: { error: "Velg minst én e-post" } });
+    expect((await flere(admin, { ider: ["ikke-en-id"], handling: "lest" })).status).toBe(400);
+    expect((await flere(admin, { ider, handling: "flytt" })).status).toBe(400);
+    const forMange = Array.from({ length: 501 }, () => crypto.randomUUID());
+    expect(await flere(admin, { ider: forMange, handling: "lest" })).toMatchObject({ status: 400, data: { error: "Velg høyst 500 e-poster om gangen" } });
+    expect(await uleste()).toBe(forst);
+
+    // Lest og ulest.
+    expect(await flere(admin, { ider: [a.id, b.id], handling: "lest" })).toMatchObject({ status: 200, data: { antall: 2 } });
+    expect(await uleste()).toBe(forst - 2);
+    expect(await finn(emner[0])).toMatchObject({ lest: true });
+    expect(await finn(emner[2])).toMatchObject({ lest: false });
+    expect(await flere(admin, { ider, handling: "ulest" })).toMatchObject({ status: 200, data: { antall: 3 } });
+    expect(await uleste()).toBe(forst);
+
+    // Arkivert er også lest; så tilbake til innboksen.
+    expect(await flere(admin, { ider: [b.id, c.id], handling: "arkiver" })).toMatchObject({ status: 200, data: { antall: 2 } });
+    expect(await uleste()).toBe(forst - 2);
+    expect(await finn(emner[1])).toBeUndefined();
+    const arkiv = (await kall("GET", "/api/admin/innboks?vis=arkiv", admin)).data.eposter;
+    expect(arkiv.find((e: any) => e.id === b.id)).toMatchObject({ arkivert: true, lest: true });
+    expect(await flere(admin, { ider: [b.id], handling: "tilbake" })).toMatchObject({ status: 200, data: { antall: 1 } });
+    expect(await finn(emner[1])).toMatchObject({ arkivert: false, lest: true });
+
+    // Slett, også den i arkivet; en som ikke finnes, hoppes over.
+    expect(await flere(admin, { ider: [...ider, crypto.randomUUID()], handling: "slett" })).toMatchObject({ status: 200, data: { antall: 3 } });
+    for (const emne of emner) expect(await finn(emne)).toBeUndefined();
+    expect((await kall("GET", "/api/admin/innboks?vis=arkiv", admin)).data.eposter.find((e: any) => e.id === c.id)).toBeUndefined();
+    expect(await uleste()).toBe(forst - 3);
+    expect(await flere(admin, { ider, handling: "lest" })).toMatchObject({ status: 200, data: { antall: 0 } });
+  });
+
   // Køruta til workeren (Cloud Tasks): uten bruker_ider i skjemaet gikk et varsel til én bruker til
   // alle (lønnsslippen, vakten og beskjeden til eierne og administratorene i stedet for den ansatte).
   it("køruta for varsler tar med mottakerne", async () => {

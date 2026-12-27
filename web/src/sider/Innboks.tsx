@@ -4,9 +4,11 @@
 // kan vise avsenderen at e-posten er åpnet) til plattformadministratoren ber om dem. Vedleggene
 // lastes ned som filer og vises aldri i appen.
 //
-// Hver e-post i lista har knapper for å arkivere (eller flytte tilbake fra arkivet) og slette. I
-// e-posten svarer plattformadministratoren rett fra appen; svaret sendes fra Admin Konsoll med
-// e-posten sitert under, og står på e-posten etterpå.
+// Hver e-post i lista har knapper for å arkivere (eller flytte tilbake fra arkivet) og slette. Med
+// avkrysningen foran hver e-post (og «Velg alle») velges flere, som merkes som lest eller ulest,
+// arkiveres, flyttes tilbake eller slettes på én gang; med Shift velges alle mellom to. I e-posten
+// svarer plattformadministratoren rett fra appen; svaret sendes fra Admin Konsoll med e-posten
+// sitert under, og står på e-posten etterpå.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, hent, lastNed } from "../api";
@@ -28,6 +30,16 @@ type Rad = {
   hentet: boolean;
   hentefeil: string | null;
 };
+// Det som kan gjøres med flere på én gang (POST /admin/innboks/flere).
+type Handling = "lest" | "ulest" | "arkiver" | "tilbake" | "slett";
+const GJORT: Record<Handling, string> = {
+  lest: "merket som lest",
+  ulest: "merket som ulest",
+  arkiver: "arkivert",
+  tilbake: "flyttet til innboksen",
+  slett: "slettet",
+};
+const eposter = (n: number) => (n === 1 ? "1 e-post" : `${n} e-poster`);
 // «totalt» og «uleste» gjelder lista (innboksen eller arkivet); «antall» har tallene for fanene.
 type Liste = { totalt: number; uleste: number; antall: { innboks: number; uleste: number; arkiv: number }; eposter: Rad[] };
 type Svar = { id: string; sendt: string; sendt_av: string | null; til: string[]; kopi: string[]; emne: string; tekst: string };
@@ -175,6 +187,15 @@ export function Innboks() {
   const liste = useData(() => hent<Liste>(arkiv ? "/admin/innboks?vis=arkiv" : "/admin/innboks"), [arkiv]);
   const h = useHandling();
   const valgt = sok.get("epost");
+  // De avkryssede i lista, den siste som ble krysset av eller på (for Shift), og hva som ble gjort.
+  const [kryss, settKryss] = useState<Set<string>>(() => new Set());
+  const [anker, settAnker] = useState<string | null>(null);
+  const [kvittering, settKvittering] = useState<string | null>(null);
+  useEffect(() => {
+    settKryss(new Set());
+    settAnker(null);
+    settKvittering(null);
+  }, [arkiv]);
   const apne = (id: string | null) => {
     const neste = new URLSearchParams(sok);
     if (id) neste.set("epost", id);
@@ -191,6 +212,7 @@ export function Innboks() {
   // Knappene ved siden av hver e-post i lista.
   const arkiver = (e: Rad, arkivert: boolean) =>
     h.kjor(async () => {
+      settKvittering(null);
       await api("PUT", `/admin/innboks/${e.id}/arkivert`, { arkivert });
       innboksEndret();
       await liste.last();
@@ -198,6 +220,7 @@ export function Innboks() {
   const slett = (e: Rad) => {
     if (!confirm(`Slette e-posten fra ${avsendernavn(e.fra)}${e.emne ? ` («${e.emne}»)` : ""} for godt?`)) return;
     void h.kjor(async () => {
+      settKvittering(null);
       await api("DELETE", `/admin/innboks/${e.id}`);
       innboksEndret();
       await liste.last();
@@ -206,8 +229,51 @@ export function Innboks() {
 
   if (liste.feil) return <Feil melding={liste.feil} />;
   if (!liste.data) return <Laster />;
-  const { eposter, totalt, uleste, antall } = liste.data;
-  const rad = eposter.find((e) => e.id === valgt);
+  const { eposter: rader, totalt, uleste, antall } = liste.data;
+  const rad = rader.find((e) => e.id === valgt);
+  // De avkryssede som står i lista nå (en e-post som er slettet eller flyttet, er ikke valgt lenger).
+  const valgte = rader.filter((e) => kryss.has(e.id));
+  const alleValgt = rader.length > 0 && valgte.length === rader.length;
+  // Kryss av eller på; med Shift også alle mellom denne og den forrige.
+  const velg = (id: string, pa: boolean, utvid: boolean) => {
+    const ider = rader.map((e) => e.id);
+    const [fra, til] = [utvid && anker ? ider.indexOf(anker) : -1, ider.indexOf(id)];
+    const omrade = fra >= 0 && til >= 0 ? ider.slice(Math.min(fra, til), Math.max(fra, til) + 1) : [id];
+    settKryss((v) => {
+      const ny = new Set(v);
+      for (const x of omrade) {
+        if (pa) ny.add(x);
+        else ny.delete(x);
+      }
+      return ny;
+    });
+    settAnker(id);
+    settKvittering(null);
+  };
+  const velgAlle = () => {
+    settKryss(alleValgt ? new Set() : new Set(rader.map((e) => e.id)));
+    settAnker(null);
+    settKvittering(null);
+  };
+  // Knappene over lista, for de avkryssede.
+  const behandle = (handling: Handling) => {
+    const ider = valgte.map((e) => e.id);
+    if (!ider.length) return;
+    if (handling === "slett") {
+      const en = valgte.length === 1 ? valgte[0] : null;
+      const sporsmal = en ? `Slette e-posten fra ${avsendernavn(en.fra)}${en.emne ? ` («${en.emne}»)` : ""} for godt?` : `Slette ${eposter(ider.length)} for godt?`;
+      if (!confirm(sporsmal)) return;
+    }
+    void h.kjor(async () => {
+      settKvittering(null);
+      const { antall: n } = await api<{ antall: number }>("POST", "/admin/innboks/flere", { ider, handling });
+      settKryss(new Set());
+      settAnker(null);
+      settKvittering(n ? `${eposter(n)} er ${GJORT[handling]}.` : "De valgte e-postene finnes ikke lenger.");
+      innboksEndret();
+      await liste.last();
+    });
+  };
 
   return (
     <>
@@ -231,7 +297,12 @@ export function Innboks() {
         </p>
       )}
       <Feil melding={h.feil} />
-      {eposter.length === 0 ? (
+      {kvittering && (
+        <div className="melding ok" role="status">
+          {kvittering}
+        </div>
+      )}
+      {rader.length === 0 ? (
         <div className="kort">
           {arkiv ? (
             <Tom ikon={<IkonArkiv />} tittel="Ingen arkivert e-post">
@@ -245,10 +316,61 @@ export function Innboks() {
         </div>
       ) : (
         <div className="kort liste innboks-liste">
-          {eposter.map((e) => {
+          <div className="innboks-verktoy" role="toolbar" aria-label="De avkryssede e-postene">
+            <label className="innboks-velg">
+              <input
+                type="checkbox"
+                aria-label={`Velg alle (${rader.length})`}
+                checked={alleValgt}
+                ref={(el) => {
+                  if (el) el.indeterminate = valgte.length > 0 && !alleValgt;
+                }}
+                onChange={velgAlle}
+              />
+              {valgte.length === 0 && <span>Velg alle</span>}
+            </label>
+            {valgte.length > 0 && (
+              <>
+                <span className="innboks-valgt" aria-live="polite">
+                  {valgte.length} valgt
+                </span>
+                <span className="innboks-handlinger">
+                  <button type="button" disabled={h.opptatt || valgte.every((e) => e.lest)} onClick={() => behandle("lest")}>
+                    Merk som lest
+                  </button>
+                  <button type="button" disabled={h.opptatt || valgte.every((e) => !e.lest)} onClick={() => behandle("ulest")}>
+                    Merk som ulest
+                  </button>
+                  {arkiv ? (
+                    <button type="button" disabled={h.opptatt} onClick={() => behandle("tilbake")}>
+                      <IkonInnboks storrelse={16} /> Flytt til innboksen
+                    </button>
+                  ) : (
+                    <button type="button" disabled={h.opptatt} onClick={() => behandle("arkiver")}>
+                      <IkonArkiv storrelse={16} /> Arkiver
+                    </button>
+                  )}
+                  <button type="button" className="fare" disabled={h.opptatt} onClick={() => behandle("slett")}>
+                    <IkonSlett storrelse={16} /> Slett
+                  </button>
+                </span>
+              </>
+            )}
+          </div>
+          {rader.map((e) => {
             const om = `${avsendernavn(e.fra)}, ${e.emne || "uten emne"}`;
+            const avkrysset = kryss.has(e.id);
             return (
-              <div key={e.id} className="liste-rad-ramme innboks-rad">
+              <div key={e.id} className={`liste-rad-ramme innboks-rad${avkrysset ? " valgt" : ""}`}>
+                {/* Shift-klikk skal ikke markere teksten mellom de to e-postene. */}
+                <label className="innboks-velg" onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Velg: ${om}`}
+                    checked={avkrysset}
+                    onChange={(ev) => velg(e.id, ev.currentTarget.checked, (ev.nativeEvent as MouseEvent).shiftKey === true)}
+                  />
+                </label>
                 <button type="button" className={`liste-rad${e.lest ? "" : " ulest"}`} onClick={() => apne(e.id)}>
                   <span className="linje">
                     <span className="tittel">

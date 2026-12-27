@@ -6,8 +6,10 @@
 // med API-nøkkelen. Nøkkelen må ha full tilgang: en nøkkel som bare kan sende, får ikke lese
 // e-posten som kommer inn, og da står det i innboksen hva som må gjøres.
 //
-// Plattformadministratoren arkiverer, sletter og svarer. Svaret sendes fra Admin Konsoll gjennom
-// Resend med svaradressen til innboksen (KONTAKT_EPOST), og lagres på e-posten (0140_innboks_arkiv_svar.sql).
+// Plattformadministratoren arkiverer, sletter og svarer, og kan krysse av for flere e-poster og merke
+// dem som lest eller ulest, arkivere eller slette dem på én gang (0142_innboks_flere.sql). Svaret
+// sendes fra Admin Konsoll gjennom Resend med svaradressen til innboksen (KONTAKT_EPOST), og lagres
+// på e-posten (0140_innboks_arkiv_svar.sql).
 // Ingenting sendes videre på e-post eller besvares automatisk (det kunne gitt en sløyfe).
 import { Hono, type Context } from "hono";
 import { Resend, type ErrorResponse } from "resend";
@@ -281,6 +283,13 @@ const Svar = z
 // ---------------------------------------------------------------------------
 
 // Filnavnet i Content-Disposition: bare trygge tegn i reservenavnet, og hele navnet i filename*.
+// Flere e-poster på én gang (avkrysset i lista). Lista viser de nyeste 300, så «Velg alle» er aldri
+// mer enn 300.
+const Flere = z.object({
+  ider: z.array(z.string().uuid()).min(1, "Velg minst én e-post").max(500, "Velg høyst 500 e-poster om gangen"),
+  handling: z.enum(["lest", "ulest", "arkiver", "tilbake", "slett"]),
+});
+
 function vedleggshode(filnavn: string | null): string {
   const navn = (filnavn ?? "vedlegg").replace(/[\r\n"\\/]/g, "_").slice(0, 200) || "vedlegg";
   return `attachment; filename="${navn.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(navn)}`;
@@ -372,6 +381,17 @@ export function innboksAdminRuter() {
     const id = uuid(c);
     await somBetrodd(bruker(c), (db) => db.query("select faktura.slett_innboks($1)", [id]));
     return c.body(null, 204);
+  });
+  // Flere på én gang: merk som lest eller ulest, arkiver, flytt tilbake til innboksen eller slett.
+  // E-post som er borte i mellomtiden (slettet av en annen), hoppes over; «antall» er hvor mange av
+  // de valgte som ble endret eller slettet.
+  r.post("/innboks/flere", async (c) => {
+    const { ider, handling } = Flere.parse(await c.req.json());
+    const { antall } = (await somBetrodd(bruker(c), (db) =>
+      en<{ antall: number }>(db, "select faktura.behandle_innboks($1, $2) as antall", [ider, handling]),
+    ))!;
+    logg("INFO", "Flere e-poster i innboksen er endret", { handling, valgt: ider.length, antall });
+    return c.json({ antall });
   });
   return r;
 }
