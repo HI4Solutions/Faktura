@@ -6,6 +6,8 @@
 // med API-nøkkelen. Nøkkelen må ha full tilgang: en nøkkel som bare kan sende, får ikke lese
 // e-posten som kommer inn, og da står det i innboksen hva som må gjøres.
 //
+// Plattformadministratoren arkiverer, sletter og svarer. Svaret sendes fra Admin Konsoll gjennom
+// Resend med svaradressen til innboksen (KONTAKT_EPOST), og lagres på e-posten (0140_innboks_arkiv_svar.sql).
 // Ingenting sendes videre på e-post eller besvares automatisk (det kunne gitt en sløyfe).
 import { Hono, type Context } from "hono";
 import { Resend, type ErrorResponse } from "resend";
@@ -14,7 +16,7 @@ import { config } from "./config.js";
 import { en, somBetrodd, somSystem } from "./db.js";
 import { ApiFeil } from "./feil.js";
 import { sendVarsel } from "./push.js";
-import { leggIKo } from "./tjenester.js";
+import { epost, leggIKo, type EpostMelding } from "./tjenester.js";
 
 const logg = (severity: string, message: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ severity, message, ...data }));
 
@@ -189,6 +191,92 @@ export async function slettGammelInnboks(): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// Svar fra innboksen
+// ---------------------------------------------------------------------------
+
+export const MAKS_SITAT = 20_000; // tegn av e-posten det svares på, sitert under svaret
+
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+// Linjeskiftene som <br>: e-postprogrammene (Outlook) tar ikke alltid white-space: pre-wrap.
+const somHtml = (t: string) => escHtml(t).replace(/\n/g, "<br>");
+
+const osloDato = new Intl.DateTimeFormat("nb-NO", { timeZone: "Europe/Oslo", day: "2-digit", month: "2-digit", year: "numeric" });
+const osloKlokke = new Intl.DateTimeFormat("nb-NO", { timeZone: "Europe/Oslo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// «26.12.2026 kl. 09:12», norsk tid.
+function norskTid(t: string): string {
+  const iso = tidspunkt(t);
+  if (!iso) return t;
+  const d = new Date(iso);
+  return `${osloDato.format(d)} kl. ${osloKlokke.format(d).replace(".", ":")}`;
+}
+
+// Message-ID-en til e-posten det svares på, slik den står i In-Reply-To og References, så svaret
+// havner i samme tråd hos mottakeren. null: mangler, eller ser ikke ut som en Message-ID.
+export function meldingsId(id: string | null | undefined): string | null {
+  const t = (id ?? "").replace(/\s+/g, "");
+  if (!t) return null;
+  const m = t.startsWith("<") ? t : `<${t}>`;
+  return /^<[^<>@]+@[^<>@]+>$/.test(m) && /^[\x21-\x7e]+$/.test(m) ? m : null;
+}
+
+type Original = { fra: string; mottatt: string; tekst: string | null; meldings_id: string | null };
+
+// Svaret som e-post: det plattformadministratoren skrev, og e-posten det svares på sitert under
+// (teksten, ikke html-en, og høyst MAKS_SITAT tegn). Svaradressen er innboksen.
+export function lagSvar(o: { id: string; original: Original; til: string[]; kopi: string[]; emne: string; tekst: string }): EpostMelding {
+  const original = (o.original.tekst ?? "").replace(/\r\n?/g, "\n").trim();
+  const sitat = original.length > MAKS_SITAT ? `${original.slice(0, MAKS_SITAT)}\n[…]` : original;
+  const innledning = `${norskTid(o.original.mottatt)} skrev ${o.original.fra}:`;
+  const tekst = sitat
+    ? `${o.tekst}\n\n${innledning}\n${sitat
+        .split("\n")
+        .map((l) => (l ? `> ${l}` : ">"))
+        .join("\n")}\n`
+    : `${o.tekst}\n`;
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">',
+    `<div>${somHtml(o.tekst)}</div>`,
+    ...(sitat
+      ? [
+          `<p style="margin:20px 0 6px;color:#5d6785">${escHtml(innledning)}</p>`,
+          `<blockquote style="margin:0;padding:0 0 0 12px;border-left:3px solid #d5dbea;color:#5d6785">${somHtml(sitat)}</blockquote>`,
+        ]
+      : []),
+    "</div>",
+  ].join("");
+  const ref = meldingsId(o.original.meldings_id);
+  return {
+    fraNavn: "Admin Konsoll",
+    til: o.til,
+    kopi: o.kopi,
+    svarTil: config.kontaktEpost,
+    emne: o.emne,
+    tekst,
+    html,
+    headers: ref ? { "In-Reply-To": ref, References: ref } : undefined,
+    idempotensnokkel: `innboks-svar-${o.id}`,
+  };
+}
+
+const Adresse = z.string().trim().max(254).email("Ugyldig e-postadresse");
+const Svar = z
+  .object({
+    id: z.string().uuid(), // laget av appen: det samme svaret sendt igjen (nytt forsøk) sendes ikke to ganger
+    til: z.array(Adresse).min(1, "Skriv hvem svaret skal til").max(20),
+    kopi: z.array(Adresse).max(20).default([]),
+    emne: z
+      .string()
+      .transform((t) => t.replace(/[\r\n]+/g, " ").trim())
+      .pipe(z.string().min(1, "Skriv et emne").max(998)),
+    tekst: z
+      .string()
+      .max(100_000, "Svaret er for langt")
+      .transform((t) => t.replace(/\r\n?/g, "\n").replace(/\s+$/, ""))
+      .refine((t) => t.trim().length > 0, "Skriv svaret"),
+  })
+  .refine((s) => s.til.length + s.kopi.length <= 20, "Svaret kan ha høyst 20 mottakere");
+
+// ---------------------------------------------------------------------------
 // Plattformadministratoren: monteres under /api/admin (plattformadmin med totrinn, verifisering.ts)
 // ---------------------------------------------------------------------------
 
@@ -203,20 +291,52 @@ export function innboksAdminRuter() {
   const uuid = (c: Context, navn = "id") => z.string().uuid().parse(c.req.param(navn));
   const bruker = (c: Context) => c.get("bruker").id;
 
-  r.get("/innboks", async (c) => c.json((await somBetrodd(bruker(c), (db) => en(db, "select faktura.admin_innboks() as d")))!.d));
+  // Innboksen, eller arkivet (?vis=arkiv).
+  r.get("/innboks", async (c) => {
+    const arkiv = c.req.query("vis") === "arkiv";
+    return c.json((await somBetrodd(bruker(c), (db) => en(db, "select faktura.admin_innboks($1) as d", [arkiv])))!.d);
+  });
   // Tallet i menyen.
   r.get("/innboks/uleste", async (c) =>
     c.json({ uleste: (await somBetrodd(bruker(c), (db) => en<{ n: number }>(db, "select faktura.innboks_uleste() as n")))!.n }),
   );
-  // E-posten åpnes: da er den lest.
+  // E-posten åpnes: da er den lest. Med adressen svarene sendes fra.
   r.get("/innboks/:id", async (c) => {
     const id = uuid(c);
-    return c.json(
-      await somBetrodd(bruker(c), async (db) => {
-        await db.query("select faktura.marker_innboks($1, true)", [id]);
-        return (await en(db, "select faktura.admin_innboks_epost($1) as d", [id]))!.d;
-      }),
+    const d = await somBetrodd(bruker(c), async (db) => {
+      await db.query("select faktura.marker_innboks($1, true)", [id]);
+      return (await en<{ d: Record<string, unknown> }>(db, "select faktura.admin_innboks_epost($1) as d", [id]))!.d;
+    });
+    return c.json({ ...d, svar_fra: config.epostAvsender });
+  });
+  // Arkiver (og les), eller flytt tilbake til innboksen.
+  r.put("/innboks/:id/arkivert", async (c) => {
+    const id = uuid(c);
+    const { arkivert } = z.object({ arkivert: z.boolean() }).parse(await c.req.json());
+    await somBetrodd(bruker(c), (db) => db.query("select faktura.arkiver_innboks($1, $2)", [id, arkivert]));
+    return c.json({ ok: true });
+  });
+  // Svar: sendes gjennom Resend først, og lagres når det er sendt. Feiler sendingen, er ingenting
+  // lagret, og plattformadministratoren kan prøve igjen (med samme id).
+  r.post("/innboks/:id/svar", async (c) => {
+    const id = uuid(c);
+    const s = Svar.parse(await c.req.json());
+    const e = (await somBetrodd(bruker(c), (db) =>
+      en<{ d: Original & { svar: { id: string }[] } }>(db, "select faktura.admin_innboks_epost($1) as d", [id]),
+    ))!.d;
+    if (e.svar.some((x) => x.id === s.id)) return c.json({ ok: true, ny: false });
+    let resendId: string;
+    try {
+      resendId = (await epost().send(lagSvar({ id: s.id, original: e, til: s.til, kopi: s.kopi, emne: s.emne, tekst: s.tekst }))).id;
+    } catch (f) {
+      logg("WARNING", "Svaret fra innboksen ble ikke sendt", { innboks_id: id, feil: (f as Error).message });
+      throw new ApiFeil(502, `Svaret ble ikke sendt: ${(f as Error).message}`);
+    }
+    await somBetrodd(bruker(c), (db) =>
+      db.query("select faktura.lagre_innboks_svar($1, $2, $3, $4, $5, $6, $7)", [s.id, id, s.til, s.kopi, s.emne, s.tekst, resendId]),
     );
+    logg("INFO", "Svar sendt fra innboksen", { innboks_id: id, mottakere: s.til.length + s.kopi.length });
+    return c.json({ ok: true, ny: true }, 201);
   });
   r.put("/innboks/:id/lest", async (c) => {
     const id = uuid(c);

@@ -459,3 +459,27 @@ export const IkonFerie = (p: P) => (
     <path d="M9 7.5V5.6A1.6 1.6 0 0 1 10.6 4h2.8A1.6 1.6 0 0 1 15 5.6v1.9M8 7.5v12M16 7.5v12" />
   </Ikon>
 );
+// Arkiver (en eske), flytt tilbake til innboksen (et brett), slett (en bøtte) og svar (en pil tilbake).
+export const IkonArkiv = (p: P) => (
+  <Ikon {...p}>
+    <rect x="3" y="4" width="18" height="5" rx="1.4" />
+    <path d="M5 9v9.6A1.4 1.4 0 0 0 6.4 20h11.2a1.4 1.4 0 0 0 1.4-1.4V9M10 13h4" />
+  </Ikon>
+);
+export const IkonInnboks = (p: P) => (
+  <Ikon {...p}>
+    <path d="M4 13.5 6.2 5.6A1.4 1.4 0 0 1 7.5 4.6h9a1.4 1.4 0 0 1 1.3 1L20 13.5v5a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 18.5Z" />
+    <path d="M4 13.5h4.2l1.3 2.4h5l1.3-2.4H20" />
+  </Ikon>
+);
+export const IkonSlett = (p: P) => (
+  <Ikon {...p}>
+    <path d="M4.5 7h15M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7M6.5 7l.8 11.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7M10.2 11v5.5M13.8 11v5.5" />
+  </Ikon>
+);
+export const IkonSvar = (p: P) => (
+  <Ikon {...p}>
+    <path d="M9.5 6 4 11.5 9.5 17" />
+    <path d="M4.5 11.5H14a6 6 0 0 1 6 6V19" />
+  </Ikon>
+);

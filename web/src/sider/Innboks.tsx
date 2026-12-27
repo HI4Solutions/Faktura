@@ -3,12 +3,16 @@
 // vises i en sandkasse uten skript, skjemaer og tilgang til appen, og uten bilder fra nettet (de
 // kan vise avsenderen at e-posten er åpnet) til plattformadministratoren ber om dem. Vedleggene
 // lastes ned som filer og vises aldri i appen.
-import { useEffect, useMemo, useState } from "react";
+//
+// Hver e-post i lista har knapper for å arkivere (eller flytte tilbake fra arkivet) og slette. I
+// e-posten svarer plattformadministratoren rett fra appen; svaret sendes fra Admin Konsoll med
+// e-posten sitert under, og står på e-posten etterpå.
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, hent, lastNed } from "../api";
 import { Dialog, Feil, Laster, Tom, useData, useHandling } from "../felles";
 import { dato, iDag, leggTilDager } from "../format";
-import { IkonBinders, IkonEpost } from "../ikoner";
+import { IkonArkiv, IkonBinders, IkonEpost, IkonInnboks, IkonSlett, IkonSvar } from "../ikoner";
 
 type Rad = {
   id: string;
@@ -18,11 +22,15 @@ type Rad = {
   emne: string;
   utdrag: string;
   lest: boolean;
+  arkivert: boolean;
+  besvart: boolean;
   vedlegg: number;
   hentet: boolean;
   hentefeil: string | null;
 };
-type Liste = { totalt: number; uleste: number; eposter: Rad[] };
+// «totalt» og «uleste» gjelder lista (innboksen eller arkivet); «antall» har tallene for fanene.
+type Liste = { totalt: number; uleste: number; antall: { innboks: number; uleste: number; arkiv: number }; eposter: Rad[] };
+type Svar = { id: string; sendt: string; sendt_av: string | null; til: string[]; kopi: string[]; emne: string; tekst: string };
 type Vedlegg = { id: string; filnavn: string | null; type: string; storrelse: number; innebygd: boolean; lagret: boolean };
 type Epost = {
   id: string;
@@ -38,7 +46,10 @@ type Epost = {
   hentefeil: string | null;
   lest: string | null;
   lest_av: string | null;
+  arkivert: string | null;
   vedlegg: Vedlegg[];
+  svar: Svar[];
+  svar_fra: string; // adressen svarene sendes fra
 };
 
 // Sier fra til tallet i menyen (useUlesteInnboks) at en e-post er lest, ulest eller slettet.
@@ -100,6 +111,23 @@ export function avsendernavn(fra: string) {
   return (m ? m[1].trim() || m[2].trim() : fra.trim()) || "ukjent avsender";
 }
 
+// Adressen i «Kari Kunde <kari@example.com>».
+export function adresse(fra: string) {
+  const m = fra.match(/<([^>]+)>/);
+  return (m ? m[1] : fra).trim();
+}
+// Svaret går til svaradressen (Reply-To) når e-posten har en, ellers til avsenderen.
+export function svarAdresser(e: { fra: string; svar_til: string[] }) {
+  return (e.svar_til.length ? e.svar_til : [e.fra]).map(adresse).filter((a) => a.includes("@"));
+}
+// «Re: …», men ikke en «Re:» til foran et svar («Re:», «SV:», «AW:»).
+export function svarEmne(emne: string) {
+  const t = emne.trim();
+  return /^(re|sv|aw)\s*:/i.test(t) ? t : `Re: ${t}`.trim();
+}
+// «a@x.no, b@y.no» (komma, semikolon eller mellomrom mellom) → adressene.
+const adresser = (t: string) => t.split(/[,;\s]+/).filter(Boolean);
+
 // Html-en fra avsenderen, klar for en iframe med sandbox: uten skript, rammer, skjemaer og lenker til
 // noe annet enn nettsider, e-post og telefon. Dokumentet får sin egen CSP: bare stilene og bildene i
 // selve e-posten (data:), og bilder fra nettet bare når «bilder» er sann. Lenkene åpnes i en ny fane,
@@ -143,7 +171,9 @@ export function tryggHtml(html: string, bilder: boolean): { dokument: string; ek
 
 export function Innboks() {
   const [sok, settSok] = useSearchParams();
-  const liste = useData(() => hent<Liste>("/admin/innboks"), []);
+  const arkiv = sok.get("vis") === "arkiv";
+  const liste = useData(() => hent<Liste>(arkiv ? "/admin/innboks?vis=arkiv" : "/admin/innboks"), [arkiv]);
+  const h = useHandling();
   const valgt = sok.get("epost");
   const apne = (id: string | null) => {
     const neste = new URLSearchParams(sok);
@@ -151,47 +181,116 @@ export function Innboks() {
     else neste.delete("epost");
     settSok(neste, { replace: true });
   };
+  const visArkiv = (ja: boolean) => {
+    const neste = new URLSearchParams(sok);
+    if (ja) neste.set("vis", "arkiv");
+    else neste.delete("vis");
+    neste.delete("epost");
+    settSok(neste, { replace: true });
+  };
+  // Knappene ved siden av hver e-post i lista.
+  const arkiver = (e: Rad, arkivert: boolean) =>
+    h.kjor(async () => {
+      await api("PUT", `/admin/innboks/${e.id}/arkivert`, { arkivert });
+      innboksEndret();
+      await liste.last();
+    });
+  const slett = (e: Rad) => {
+    if (!confirm(`Slette e-posten fra ${avsendernavn(e.fra)}${e.emne ? ` («${e.emne}»)` : ""} for godt?`)) return;
+    void h.kjor(async () => {
+      await api("DELETE", `/admin/innboks/${e.id}`);
+      innboksEndret();
+      await liste.last();
+    });
+  };
 
   if (liste.feil) return <Feil melding={liste.feil} />;
   if (!liste.data) return <Laster />;
-  const { eposter, totalt, uleste } = liste.data;
+  const { eposter, totalt, uleste, antall } = liste.data;
   const rad = eposter.find((e) => e.id === valgt);
 
   return (
     <>
       <p className="dempet innboks-intro">
         E-post til post@adminkonsoll.no kommer hit fra Resend. Plattformadministratorene får varsel når det kommer ny e-post, og den slettes
-        etter 12 måneder.
-        {totalt > 0 && ` ${totalt === 1 ? "1 e-post" : `${totalt} e-poster`}${uleste ? `, ${uleste} ulest${uleste === 1 ? "" : "e"}` : ""}.`}
+        etter 12 måneder, også i arkivet.
       </p>
+      <div className="faner innboks-faner" role="tablist" aria-label="Vis">
+        <button type="button" role="tab" aria-selected={!arkiv} className={arkiv ? "" : "valgt"} onClick={() => visArkiv(false)}>
+          Innboks{antall.uleste ? ` (${antall.uleste})` : ""}
+        </button>
+        <button type="button" role="tab" aria-selected={arkiv} className={arkiv ? "valgt" : ""} onClick={() => visArkiv(true)}>
+          Arkiv
+        </button>
+      </div>
+      {totalt > 0 && (
+        <p className="dempet liten innboks-tall">
+          {totalt === 1 ? "1 e-post" : `${totalt} e-poster`}
+          {uleste ? `, ${uleste} ulest${uleste === 1 ? "" : "e"}` : ""}
+          {arkiv ? " i arkivet." : "."}
+        </p>
+      )}
+      <Feil melding={h.feil} />
       {eposter.length === 0 ? (
         <div className="kort">
-          <Tom ikon={<IkonEpost />} tittel="Ingen e-post ennå">
-            <span>E-post til post@adminkonsoll.no kommer hit.</span>
-          </Tom>
+          {arkiv ? (
+            <Tom ikon={<IkonArkiv />} tittel="Ingen arkivert e-post">
+              <span>Arkiver e-post med knappen ved siden av den i innboksen, eller inne i e-posten.</span>
+            </Tom>
+          ) : (
+            <Tom ikon={<IkonEpost />} tittel={antall.arkiv ? "Innboksen er tom" : "Ingen e-post ennå"}>
+              <span>E-post til post@adminkonsoll.no kommer hit.{antall.arkiv ? " Arkivert e-post ligger under Arkiv." : ""}</span>
+            </Tom>
+          )}
         </div>
       ) : (
         <div className="kort liste innboks-liste">
-          {eposter.map((e) => (
-            <button key={e.id} type="button" className={`liste-rad${e.lest ? "" : " ulest"}`} onClick={() => apne(e.id)}>
-              <span className="linje">
-                <span className="tittel">
-                  {!e.lest && <span className="innboks-prikk" role="img" aria-label="Ulest" />}
-                  {avsendernavn(e.fra)}
-                </span>
-                <span className="innboks-tid">{kortTid(e.mottatt)}</span>
-              </span>
-              <span className="linje">
-                <span className="innboks-emne">{e.emne || "(uten emne)"}</span>
-                {e.vedlegg > 0 && (
-                  <span className="innboks-binders" role="img" aria-label={e.vedlegg === 1 ? "1 vedlegg" : `${e.vedlegg} vedlegg`}>
-                    <IkonBinders storrelse={15} />
+          {eposter.map((e) => {
+            const om = `${avsendernavn(e.fra)}, ${e.emne || "uten emne"}`;
+            return (
+              <div key={e.id} className="liste-rad-ramme innboks-rad">
+                <button type="button" className={`liste-rad${e.lest ? "" : " ulest"}`} onClick={() => apne(e.id)}>
+                  <span className="linje">
+                    <span className="tittel">
+                      {!e.lest && <span className="innboks-prikk" role="img" aria-label="Ulest" />}
+                      {avsendernavn(e.fra)}
+                    </span>
+                    <span className="innboks-tid">{kortTid(e.mottatt)}</span>
                   </span>
-                )}
-              </span>
-              <span className="under">{e.hentefeil ? "Innholdet kunne ikke hentes fra Resend" : !e.hentet ? "Henter innholdet …" : e.utdrag || "\u00a0"}</span>
-            </button>
-          ))}
+                  <span className="linje">
+                    <span className="innboks-emne">{e.emne || "(uten emne)"}</span>
+                    <span className="innboks-merker">
+                      {e.besvart && (
+                        <span className="innboks-besvart" role="img" aria-label="Besvart" title="Besvart">
+                          <IkonSvar storrelse={15} />
+                        </span>
+                      )}
+                      {e.vedlegg > 0 && (
+                        <span className="innboks-binders" role="img" aria-label={e.vedlegg === 1 ? "1 vedlegg" : `${e.vedlegg} vedlegg`}>
+                          <IkonBinders storrelse={15} />
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <span className="under">{e.hentefeil ? "Innholdet kunne ikke hentes fra Resend" : !e.hentet ? "Henter innholdet …" : e.utdrag || "\u00a0"}</span>
+                </button>
+                <span className="innboks-radknapper">
+                  {arkiv ? (
+                    <button type="button" className="ikon" disabled={h.opptatt} title="Flytt til innboksen" aria-label={`Flytt til innboksen: ${om}`} onClick={() => arkiver(e, false)}>
+                      <IkonInnboks />
+                    </button>
+                  ) : (
+                    <button type="button" className="ikon" disabled={h.opptatt} title="Arkiver" aria-label={`Arkiver: ${om}`} onClick={() => arkiver(e, true)}>
+                      <IkonArkiv />
+                    </button>
+                  )}
+                  <button type="button" className="ikon fare" disabled={h.opptatt} title="Slett" aria-label={`Slett: ${om}`} onClick={() => slett(e)}>
+                    <IkonSlett />
+                  </button>
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
       <Dialog
@@ -225,6 +324,8 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
   const [visning, settVisning] = useState<"tekst" | "html">("tekst");
   const [bilder, settBilder] = useState(false);
   const [sletter, settSletter] = useState(false);
+  const [svarer, settSvarer] = useState(false);
+  const [sendt, settSendt] = useState(false);
   const [forsok, settForsok] = useState(0);
 
   // Åpnet er lest: lista og tallet i menyen oppdateres.
@@ -359,6 +460,37 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
         </ul>
       )}
 
+      {e.svar.length > 0 && (
+        <section className="innboks-svarene" aria-label="Svar som er sendt">
+          {e.svar.map((s) => (
+            <div key={s.id} className="innboks-svar">
+              <p className="dempet liten">
+                <IkonSvar storrelse={14} /> Svar sendt {tidspunkt(s.sendt)}
+                {s.sendt_av ? ` av ${s.sendt_av}` : ""} til {[...s.til, ...s.kopi].join(", ")}
+              </p>
+              <pre className="innboks-tekst">{s.tekst}</pre>
+            </div>
+          ))}
+        </section>
+      )}
+      {sendt && !svarer && (
+        <div className="melding ok" role="status">
+          Svaret er sendt.
+        </div>
+      )}
+
+      {svarer ? (
+        <SvarSkjema
+          e={e}
+          avbryt={() => settSvarer(false)}
+          sendt={async () => {
+            settSvarer(false);
+            settSendt(true);
+            await last();
+            endret();
+          }}
+        />
+      ) : (
       <div className="knapper innboks-knapper">
         {sletter ? (
           <>
@@ -385,6 +517,30 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
           <>
             <button
               type="button"
+              className="primar"
+              disabled={h.opptatt}
+              onClick={() => {
+                settSendt(false);
+                settSvarer(true);
+              }}
+            >
+              Svar
+            </button>
+            <button
+              type="button"
+              disabled={h.opptatt}
+              onClick={() =>
+                h.kjor(async () => {
+                  await api("PUT", `/admin/innboks/${e.id}/arkivert`, { arkivert: !e.arkivert });
+                  endret();
+                  lukk();
+                })
+              }
+            >
+              {e.arkivert ? "Flytt til innboksen" : "Arkiver"}
+            </button>
+            <button
+              type="button"
               disabled={h.opptatt}
               onClick={() =>
                 h.kjor(async () => {
@@ -402,6 +558,58 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
           </>
         )}
       </div>
+      )}
     </div>
+  );
+}
+
+// Svaret: til svaradressen eller avsenderen, «Re: …», og e-posten sitert under (det gjør serveren).
+// Id-en lages når skjemaet åpnes: sendes svaret igjen etter en feil på nettet, sendes det ikke to ganger.
+function SvarSkjema({ e, sendt, avbryt }: { e: Epost; sendt: () => void | Promise<void>; avbryt: () => void }) {
+  const h = useHandling();
+  const [id] = useState(() => crypto.randomUUID());
+  const [til, settTil] = useState(() => svarAdresser(e).join(", "));
+  const [kopi, settKopi] = useState("");
+  const [emne, settEmne] = useState(() => svarEmne(e.emne));
+  const [tekst, settTekst] = useState("");
+  const send = (ev: FormEvent) => {
+    ev.preventDefault();
+    void h.kjor(async () => {
+      await api("POST", `/admin/innboks/${e.id}/svar`, { id, til: adresser(til), kopi: adresser(kopi), emne, tekst });
+      await sendt();
+    });
+  };
+  return (
+    <form className="innboks-svarskjema" onSubmit={send}>
+      <h3>Svar</h3>
+      <label>
+        Til
+        <input value={til} onChange={(v) => settTil(v.target.value)} required autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        Kopi (valgfritt)
+        <input value={kopi} onChange={(v) => settKopi(v.target.value)} autoComplete="off" spellCheck={false} placeholder="Flere adresser med komma mellom" />
+      </label>
+      <label>
+        Emne
+        <input value={emne} onChange={(v) => settEmne(v.target.value)} required maxLength={998} />
+      </label>
+      <label>
+        Svaret
+        <textarea value={tekst} onChange={(v) => settTekst(v.target.value)} rows={8} required autoFocus />
+        <span className="felt-hjelp">
+          Sendes fra Admin Konsoll ({e.svar_fra}), med e-posten du svarer på sitert under. Svar på svaret kommer hit til innboksen.
+        </span>
+      </label>
+      <Feil melding={h.feil} />
+      <div className="knapper">
+        <button type="submit" className="primar" disabled={h.opptatt}>
+          {h.opptatt ? "Sender …" : "Send svar"}
+        </button>
+        <button type="button" disabled={h.opptatt} onClick={avbryt}>
+          Avbryt
+        </button>
+      </div>
+    </form>
   );
 }

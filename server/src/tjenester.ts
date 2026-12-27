@@ -284,6 +284,7 @@ export interface EpostMelding {
   tekst: string;
   html: string;
   vedlegg?: { filnavn: string; data: Uint8Array; type?: string }[];
+  headers?: Record<string, string>; // f.eks. In-Reply-To og References i et svar (innboks.ts)
   idempotensnokkel?: string;
 }
 
@@ -338,6 +339,7 @@ export async function sendGjennomResend(klient: Pick<Resend, "emails">, m: Epost
         text: m.tekst,
         html: heltDokument(m.html, m.emne),
         attachments: m.vedlegg?.map((v) => ({ filename: v.filnavn, content: Buffer.from(v.data), contentType: v.type })),
+        headers: m.headers,
       },
       nokkel ? { idempotencyKey: nokkel } : undefined,
     );

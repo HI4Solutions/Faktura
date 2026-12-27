@@ -1580,9 +1580,12 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   og sender som hendelsen `email.received` til webhooken. API-et lagrer avsenderen, mottakerne og
   emnet, og workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push og henter
   innholdet og vedleggene (inntil 10 MB hvert) fra Resend. Plattformadministratorene leser den under
-  Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. Slettes etter
-  12 måneder. Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en
-  betrodd forespørsel (`0132_innboks.sql`, `server/src/innboks.ts`, [domene.md](domene.md))
+  Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. De arkiverer og
+  sletter e-posten med knappene i lista, og svarer rett fra e-posten (`innboks_svar`: svarene, sendt
+  gjennom Resend med e-posten sitert og i samme tråd, én gang per svar-id). Slettes etter 12 måneder.
+  Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en betrodd
+  forespørsel (`0132_innboks.sql`, `0140_innboks_arkiv_svar.sql`, `server/src/innboks.ts`,
+  [domene.md](domene.md))
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

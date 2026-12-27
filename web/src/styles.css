@@ -1325,6 +1325,24 @@ tr.ulest td:first-child, .liste-rad.ulest .tittel { font-weight: 650; }
 .innboks-str { flex: none; white-space: nowrap; font-weight: 450; }
 .innboks-vedlegg li > :last-child { white-space: nowrap; }
 .innboks-knapper { margin-top: 16px; }
+/* Innboks og Arkiv, og knappene ved siden av hver e-post (arkiver eller flytt tilbake, og slett). */
+.innboks-faner { margin-bottom: 10px; }
+.innboks-tall { margin: 0 0 10px; }
+.innboks-merker { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--dempet); }
+.innboks-besvart { display: inline-flex; color: var(--dempet); }
+.innboks-radknapper { display: inline-flex; gap: 2px; flex: none; padding-right: 8px; }
+.innboks-radknapper button { border-color: transparent; background: none; box-shadow: none; color: var(--dempet); }
+.innboks-radknapper button:hover:not(:disabled) { color: var(--tekst); background: var(--flate-2); border-color: transparent; }
+.innboks-radknapper button.fare:hover:not(:disabled) { color: var(--fare); background: var(--fare-lys); }
+/* Svarene som er sendt, og skjemaet for et nytt svar. */
+.innboks-svarene { display: grid; gap: 12px; margin-top: 16px; }
+.innboks-svar { border-left: 3px solid var(--aksent-lys); padding-left: 12px; }
+.innboks-svar p { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
+.innboks-svar .innboks-tekst { max-height: 30vh; }
+.innboks-svarskjema { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kant); }
+.innboks-svarskjema h3 { margin: 0 0 10px; font-size: 1rem; }
+.innboks-svarskjema textarea { min-height: 9rem; resize: vertical; }
+.innboks-epost .melding.ok { margin-top: 14px; }
 .admin td.hel-linje { white-space: nowrap; }
 .admin-detaljer > p:first-child { margin-top: 0; }
 .admin-detaljer section { margin-top: 20px; }
