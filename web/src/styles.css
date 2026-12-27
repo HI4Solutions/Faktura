@@ -223,6 +223,19 @@ strong { font-weight: 650; }
 .meny .bunn .hvem span { color: var(--meny-dempet); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .meny .bunn button { background: transparent; border-color: rgba(255, 255, 255, 0.12); color: var(--meny-tekst); padding: 7px; }
 .meny .bunn button:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+/* Tannhjulet for plattformen ved navnet (PlattformKnapp i meny.tsx, bare for
+   plattformadministratoren), med tallet for uleste e-poster i innboksen i hjørnet. */
+.plattform-knapp { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; text-decoration: none; }
+.plattform-knapp:hover { text-decoration: none; }
+.plattform-knapp .ulest-tall { position: absolute; top: -7px; right: -7px; }
+.meny .bunn .plattform-knapp {
+  gap: 0; padding: 7px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius-s); background: transparent; color: var(--meny-tekst);
+}
+.meny .bunn .plattform-knapp svg { opacity: 1; }
+.meny .bunn .plattform-knapp:hover { border-color: rgba(255, 255, 255, 0.3); background: transparent; color: #fff; }
+.meny .bunn .plattform-knapp.active { border-color: #7d9bff; background: var(--meny-aktiv-bg); color: var(--meny-aktiv); box-shadow: none; }
+.meny .bunn .plattform-knapp.active svg { color: #9db4ff; }
+.meny .bunn .plattform-knapp .ulest-tall { box-shadow: 0 0 0 2px var(--meny-bg); }
 
 /* Utseende (som systemet, lyst eller mørkt): én knapp som bytter (TemaBryter.tsx). I toppfeltet
    på mobil ser den ut som «Logg ut» ved siden av, og bare ikonet vises; nederst i menyen på PC
@@ -339,6 +352,11 @@ strong { font-weight: 650; }
   }
   .mobiltopp button.ikon:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.4); }
   .mobiltopp button.ikon:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
+  .mobiltopp .plattform-knapp { width: 40px; height: 40px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 11px; background: transparent; color: #fff; }
+  .mobiltopp .plattform-knapp:hover { border-color: rgba(255, 255, 255, 0.4); }
+  .mobiltopp .plattform-knapp.active { border-color: #7d9bff; background: rgba(255, 255, 255, 0.12); }
+  .mobiltopp .plattform-knapp:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
+  .mobiltopp .plattform-knapp .ulest-tall { box-shadow: 0 0 0 2px var(--meny-bg); }
 
   .bunnmeny {
     display: flex; align-items: stretch; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
@@ -449,6 +467,11 @@ strong { font-weight: 650; }
   .menyark-fot .hvem div { font-size: 0.88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menyark-fot .hvem span { display: block; font-size: 0.76rem; color: var(--dempet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menyark-fot button { flex: none; }
+  .menyark-fot .plattform-knapp {
+    width: 42px; height: 42px; border: 1px solid var(--kant-sterk); border-radius: var(--radius-s); background: var(--flate); color: var(--tekst); box-shadow: var(--skygge-1);
+  }
+  .menyark-fot .plattform-knapp.active { border-color: var(--aksent); background: var(--aksent-lys); color: var(--aksent); }
+  .menyark-fot .plattform-knapp .ulest-tall { box-shadow: 0 0 0 2px var(--flate); }
   .menyark-mer { display: flex; justify-content: center; flex: none; padding: 4px 14px calc(14px + env(safe-area-inset-bottom)); }
   .menyark-mer button.lenke { padding: 10px 16px; min-height: 0; }
   .modulark .menyark-hode { padding-bottom: 14px; }
@@ -760,6 +783,11 @@ button.oye:active:not(:disabled) { transform: none; }
   :root:not([data-tema="mork"]) .mobiltopp button.ikon { background: #fcfcfd; color: #1f3fae; border-color: #a9b9ee; border-radius: 2px; }
   :root:not([data-tema="mork"]) .mobiltopp button.ikon:hover:not(:disabled) { background: #eef2fd; border-color: #2f56d8; }
   :root:not([data-tema="mork"]) .mobiltopp button.ikon:focus-visible { box-shadow: 0 0 0 2px #2f56d8; }
+  :root:not([data-tema="mork"]) .mobiltopp .plattform-knapp { background: #fcfcfd; color: #1f3fae; border-color: #a9b9ee; border-radius: 2px; }
+  :root:not([data-tema="mork"]) .mobiltopp .plattform-knapp:hover,
+  :root:not([data-tema="mork"]) .mobiltopp .plattform-knapp.active { background: #eef2fd; border-color: #2f56d8; }
+  :root:not([data-tema="mork"]) .mobiltopp .plattform-knapp:focus-visible { box-shadow: 0 0 0 2px #2f56d8; }
+  :root:not([data-tema="mork"]) .mobiltopp .plattform-knapp .ulest-tall { box-shadow: 0 0 0 2px #fcfcfd; }
 }
 
 

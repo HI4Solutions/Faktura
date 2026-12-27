@@ -49,19 +49,20 @@ import { useHentInnkommendeAntall, useInnkommendeAntall } from "./innkommendeAnt
 import { Innkommende } from "./sider/Innkommende";
 import { Hovedmeny } from "./hovedmeny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
-import { Menyark, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
+import { Menyark, PlattformKnapp, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
 import {
-  IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonDrift, IkonEkstraTimer, IkonEpost, IkonFaktura, IkonFerie,
+  IkonAarsoppgjor, IkonAarsregnskap, IkonAnlegg, IkonAnsatte, IkonAvskrivning, IkonBalanse, IkonBank, IkonBilag, IkonBjelle, IkonBytte, IkonEkstraTimer, IkonFaktura, IkonFerie,
   IkonFravaer, IkonHoyre, IkonInnstillinger, IkonInstaller, IkonKalender, IkonKlokke, IkonKontoplan, IkonKunder, IkonLedigeVakter, IkonLoggUt, IkonLonn, IkonMineVakter, IkonMva,
-  IkonNokkel, IkonOversikt, IkonPeriodisering, IkonPerson, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
+  IkonOversikt, IkonPeriodisering, IkonPerson, IkonProdukter, IkonRapport, IkonRegnskap, IkonReise, IkonSjekkliste, IkonSkatteetaten, IkonSkattekort, IkonSkjold, IkonTavle,
   IkonTimebank, IkonUtgift, IkonVelg, IkonVenstre,
 } from "./ikoner";
 
 const orgType: Record<string, string> = { foretak: "Foretak", regnskapsbyraa: "Regnskapsbyrå", privatperson: "Privatperson" };
 
-// Sidemenyen på PC i to nivåer: modulene (Oversikt, Plattform, Faktura, Personal, Lønn, Regnskap
-// og Rapporter; de ansatte har sine egne) i hovedmenyen, og sidene i modulen man er i, i
-// undermenyen ved siden av (typene og menyen på mobil: meny.tsx).
+// Sidemenyen på PC i to nivåer: modulene (Oversikt, Faktura, Personal, Lønn, Regnskap og
+// Rapporter; de ansatte har sine egne) i hovedmenyen, og sidene i modulen man er i, i undermenyen
+// ved siden av (typene og menyen på mobil: meny.tsx). Plattformen står ikke i menyen, men bak
+// tannhjulet ved navnet (PlattformKnapp, bare for plattformadministratoren).
 function MenyLenke({ x }: { x: MenyPunkt }) {
   return (
     <Link to={x.til} className={x.aktiv ? "active" : undefined} aria-current={x.aktiv ? "page" : undefined}>
@@ -271,7 +272,7 @@ function Ramme() {
     ((visFaktura && harFunksjon(org, "rapporter")) || visRegnskap || (kanSePersonal(org) && harFunksjon(org, "ansatte")) || (kanSeLonn(org) && harFunksjon(org, "lonn")));
   const uleste = useUlesteBeskjeder(org?.id, visBeskjeder);
   const nyeBeskjeder = sted.pathname === "/beskjeder" ? 0 : uleste;
-  // Uleste e-poster i innboksen for plattformen (Plattform → Innboks).
+  // Uleste e-poster i innboksen for plattformen (Plattform → Innboks): tallet på tannhjulet.
   const nyInnboks = useUlesteInnboks(!!meg?.plattformadmin);
   // Innkommende EHF-fakturaer: merket på Fakturaer i menyen og på fanen Innkommende.
   useHentInnkommendeAntall(org && !ansatt && visFaktura && harFunksjon(org, "ehf") && kanSeFakturaer(org) ? org.id : null);
@@ -380,19 +381,12 @@ function Ramme() {
     ["kontoer", "Kontoer", IkonKontoplan, "Eiendeler og kontoer"],
   ];
   // Plattformadministratoren (GitHub-variabelen ADMIN_EPOSTER) har sin egen oversikt over plattformen,
-  // organisasjonene og driften (fanene i Admin.tsx).
-  const adminFane = sted.pathname === "/admin" ? (her.get("fane") ?? "oversikt") : null;
-  // Navnet i bunnmenyen på mobil, og tallet ved punktet (uleste e-poster i innboksen).
-  const plattformPunkter: [string, string, string[], MenyIkon, string, number?][] = [
-    ["/admin", "Plattformoversikt", ["oversikt"], IkonNokkel, "Oversikt"],
-    ["/admin?fane=organisasjoner", "Organisasjoner", ["organisasjoner", "funksjoner", "brukere"], IkonSkjold, "Organisasjoner"],
-    ["/admin?fane=drift", "Drift", ["drift"], IkonDrift, "Drift"],
-    ["/admin?fane=innboks", "Innboks", ["innboks"], IkonEpost, "Innboks", nyInnboks],
-  ];
+  // organisasjonene, driften og innboksen (fanene i Admin.tsx), bak tannhjulet ved navnet.
+  const iPlattform = sted.pathname === "/admin";
 
-  // Sidemenyen: modulene i hovedmenyen (Oversikt øverst, så Plattform for plattformadministratoren
-  // og Faktura, Personal, Lønn, Regnskap og Rapporter; de ansatte har sine egne grupper). En modul
-  // med én side er en vanlig lenke. Konto (Innstillinger) står nederst som før.
+  // Sidemenyen: modulene i hovedmenyen (Oversikt øverst, så Faktura, Personal, Lønn, Regnskap og
+  // Rapporter; de ansatte har sine egne grupper). En modul med én side er en vanlig lenke. Konto
+  // (Innstillinger) står nederst som før.
   const punkt = (til: string, Ikon: MenyIkon, tekst: string, aktiv: boolean, teller?: number, gruppe?: string): MenyPunkt => ({ til, Ikon, tekst, aktiv, teller, gruppe });
   const modul = (id: string, navn: string, Ikon: MenyIkon, punkter: (MenyPunkt | false | null | undefined)[], aktiv = false, kort?: string): Modul => {
     const p = punkter.filter((x): x is MenyPunkt => !!x);
@@ -411,14 +405,6 @@ function Ramme() {
   const lonnLeder = !ansatt && kanSeLonn(org);
   const moduler = [
     org && modul("oversikt", forside, IkonOversikt, [punkt("/", IkonOversikt, forside, sted.pathname === "/")]),
-    meg?.plattformadmin &&
-      modul(
-        "plattform",
-        "Plattform",
-        IkonNokkel,
-        plattformPunkter.map(([til, tekst, faner, Ikon, kort, teller]) => ({ ...punkt(til, Ikon, tekst, !!adminFane && faner.includes(adminFane), teller), kort })),
-        sted.pathname === "/admin",
-      ),
     ...(org && !ansatt
       ? [
           visFaktura &&
@@ -509,12 +495,15 @@ function Ramme() {
   const snarvei = ansatt ? [] : snarveier(moduler, bunnValg, nyFaktura);
   const bunnmoduler = moduler.filter((m) => m.id !== "oversikt");
   const velgBareModuler = snarvei.some((s) => s.type === "modul") && bunnmoduler.length > snarvei.length;
-  // Nye beskjeder som ikke står på en snarvei, gir en prikk på «Meny».
+  // Nye beskjeder som ikke står på en snarvei, gir en prikk på «Meny». Uleste e-poster i innboksen
+  // står på tannhjulet i toppfeltet.
   const vist = snarvei.reduce((n, s) => n + (s.type === "modul" ? nye(s.modul) : s.type === "side" ? (s.punkt.teller ?? 0) : 0), 0);
-  const prikkPaaMeny = nyeBeskjeder + nyInnboks + nyeInnkommende > vist;
+  const prikkPaaMeny = nyeBeskjeder + nyeInnkommende > vist;
   // Er siden ikke i bunnmenyen (en modul som ikke står der, eller Innstillinger), er «Meny» markert.
+  // Plattformen er tannhjulet i toppfeltet, som da er markert.
   const iBunnmenyen =
     sted.pathname === "/" ||
+    iPlattform ||
     snarvei.some((s) => (s.type === "modul" ? s.modul.aktiv : s.type === "side" ? s.punkt.aktiv : sted.pathname === "/fakturaer/ny")) ||
     ansattGrupper.some(([, punkter]) => punkter.some((x) => x.bunn && (x.bunnAktiv ?? x.aktiv)));
   // Kontoen nederst i menyarket, som i sidemenyen på PC.
@@ -633,6 +622,7 @@ function Ramme() {
           <Logo storrelse={30} />
         </button>
         <div className="topp-knapper">
+          {meg?.plattformadmin && <PlattformKnapp aktiv={iPlattform} nye={nyInnboks} storrelse={20} />}
           <TemaBryter />
           <button
             type="button"
@@ -658,13 +648,7 @@ function Ramme() {
         ark={ark}
         visArk={settArk}
         menyAktiv={ark === "meny" || !iBunnmenyen}
-        menyNye={
-          prikkPaaMeny
-            ? nyInnboks || nyeInnkommende
-              ? `Meny (${nyeBeskjeder + nyInnboks + nyeInnkommende} nye)`
-              : `Meny (${nyeBeskjeder} nye beskjeder)`
-            : undefined
-        }
+        menyNye={prikkPaaMeny ? (nyeInnkommende ? `Meny (${nyeBeskjeder + nyeInnkommende} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
         nyFaktura={nyFaktura}
       />
       <Menyark
@@ -675,6 +659,7 @@ function Ramme() {
         konto={konto}
         orgvelger={orgvelger}
         bruker={{ navn: meg?.bruker.navn, epost: meg?.bruker.epost }}
+        plattform={meg?.plattformadmin ? { aktiv: iPlattform, nye: nyInnboks } : undefined}
         loggUt={() => void loggUt()}
         installer={
           kanInstallere
@@ -703,9 +688,9 @@ function Ramme() {
             </span>
           </div>
           {orgvelger}
-          {/* Lista ruller, og bunnen (utseende, navn og logg ut) står fast. Oversikt øverst: forsiden
-              for hver rolle (de ansatte har sin egen, AnsattOversikt.tsx; et regnskapsbyrå ser
-              klientene). */}
+          {/* Lista ruller, og bunnen (utseende, navn, tannhjulet for plattformen og logg ut) står
+              fast. Oversikt øverst: forsiden for hver rolle (de ansatte har sin egen,
+              AnsattOversikt.tsx; et regnskapsbyrå ser klientene). */}
           <div className="meny-liste meny-moduler">
             {moduler.map((m) => (
               <ModulKnapp key={m.id} m={m} apen={apen?.id === m.id} velg={velgModul} />
@@ -748,6 +733,7 @@ function Ramme() {
                 <div>{meg?.bruker.navn}</div>
                 <span>{meg?.bruker.epost}</span>
               </div>
+              {meg?.plattformadmin && <PlattformKnapp aktiv={iPlattform} nye={nyInnboks} />}
               <button className="ikon" onClick={loggUt} title="Logg ut" aria-label="Logg ut">
                 <IkonLoggUt />
               </button>

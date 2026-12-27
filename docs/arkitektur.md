@@ -869,8 +869,10 @@ organisasjoner og kobles via `medlemmer` med en rolle.
     og kan lage en organisasjon fra velgeren.
 
   På smale skjermer står «Til oppfølging» først når noe venter.
-- Plattform (plattformadministratorene, GitHub-variabelen `ADMIN_EPOSTER`) har tre punkter i
-  menyen, som også er fanene på siden. Plattformoversikt: se over (antallet som venter på
+- Plattform (plattformadministratorene, GitHub-variabelen `ADMIN_EPOSTER`) står ikke i menyen.
+  Plattformadministratoren har et tannhjul ved navnet sitt (nederst i sidemenyen på PC, i
+  toppfeltet på mobil og nederst i menyarket), med tallet for uleste e-poster i innboksen, og det
+  åpner Plattform med fanene Plattformoversikt, Organisasjoner, Drift og Innboks. Plattformoversikt: se over (antallet som venter på
   godkjenning, står på fanen). Organisasjoner: alle organisasjonene med brukerne under
   organisasjonen de er med i (søket finner også en bruker), detaljer med behandling,
   funksjonene, brukerne (moduler, passkeys og de andre organisasjonene de er med i), bruk,

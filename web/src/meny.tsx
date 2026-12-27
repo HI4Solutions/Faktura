@@ -32,6 +32,19 @@ export const UlesteTall = ({ n }: { n: number }) => (n > 0 ? <span className="ul
 
 export const nye = (m: Modul) => m.punkter.reduce((n, x) => n + (x.teller ?? 0), 0);
 
+// Plattformen (Plattformoversikt, Organisasjoner, Drift og Innboks; Admin.tsx) står ikke i menyen.
+// Plattformadministratoren har et tannhjul ved navnet sitt (nederst i menyen på PC og i menyarket,
+// og i toppfeltet på mobil), med tallet for uleste e-poster i innboksen.
+export function PlattformKnapp({ aktiv, nye, storrelse = 18 }: { aktiv: boolean; nye: number; storrelse?: number }) {
+  const navn = nye ? `Plattform, ${nye} ${nye === 1 ? "ulest e-post" : "uleste e-poster"} i innboksen` : "Plattform";
+  return (
+    <Link to="/admin" className={`plattform-knapp${aktiv ? " active" : ""}`} title={navn} aria-label={navn} aria-current={aktiv ? "page" : undefined}>
+      <IkonInnstillinger storrelse={storrelse} />
+      <UlesteTall n={nye} />
+    </Link>
+  );
+}
+
 // --- Bunnmenyen ---------------------------------------------------------------------------
 
 export const MAKS_SNARVEIER = 3;
@@ -182,6 +195,7 @@ export function Menyark({
   konto,
   orgvelger,
   bruker,
+  plattform,
   loggUt,
   installer,
   bunnvalg,
@@ -193,6 +207,8 @@ export function Menyark({
   konto: MenyPunkt[];
   orgvelger: ReactNode;
   bruker: { navn?: string | null; epost?: string | null };
+  // Tannhjulet for plattformen ved navnet (bare for plattformadministratoren).
+  plattform?: { aktiv: boolean; nye: number };
   loggUt: () => void;
   installer?: () => void;
   // Valget av moduler i bunnmenyen (bare når det er flere moduler enn plasser).
@@ -386,6 +402,7 @@ export function Menyark({
                 <div>{bruker.navn}</div>
                 <span>{bruker.epost}</span>
               </div>
+              {plattform && <PlattformKnapp aktiv={plattform.aktiv} nye={plattform.nye} />}
               <button type="button" onClick={loggUt}>
                 <IkonLoggUt storrelse={18} />
                 Logg ut
