@@ -772,9 +772,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   (`LonnAmeldingOppsett.tsx`, `?oppsett=1`). De gamle adressene (`?fane=lonn&del=skattekort`,
   `&del=amelding`, `?fane=skattekort`, `#skattekort`, `#amelding`) går dit (`flyttetTilLonn`)
 - Sidemenyen (`App.tsx`) har fast bredde og samme oppbygning på alle sider. Den har modulene:
-  Oversikt øverst, forsiden for hver rolle (se under), Plattform (bare for
-  plattformadministratorene), Faktura (Fakturaer, Kunder
-  og Produkter), Personal (Ansatte, Vaktplan, Timer eller «Timer og ferie», Beskjeder og
+  Oversikt øverst, forsiden for hver rolle (se under), Faktura (Fakturaer, Kunder og Produkter),
+  Personal (Ansatte, Vaktplan, Timer eller «Timer og ferie», Beskjeder og
   Sjekklister), Lønn (fanene på Lønn: Lønnskjøringer, A-melding, Skattekort, Sykepenger, Årsoversikt,
   Reiser og Mine lønnsslipper), Regnskap (delene av Regnskap, som `?fane=` på `/regnskap`, i gruppene Daglig:
   Bilag, Utgifter og Bank; Skatt og avgift: Mva og Skatteetaten; Avslutning: Saldobalanse,
@@ -788,8 +787,8 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   til en annen modul. Hvilke som er foldet ut, huskes på enheten (`sidemeny`, `useUtfoldet` i
   `meny.tsx`), og blir lista for lang, ruller den, med siden man går til, synlig. Fanene på
   Regnskap vises ikke på siden mens sidene står foldet ut i menyen.
-  Tallet på nye beskjeder står ved modulen og siden. Lista ruller, og bunnen (utseendet, navnet og
-  «Logg ut») står fast. Utseendet er én knapp (`TemaBryter.tsx`): hvert trykk bytter mellom
+  Tallet på nye beskjeder står ved modulen og siden. Lista ruller, og bunnen (utseendet, navnet,
+  tannhjulet for Plattform for plattformadministratoren, se under, og «Logg ut») står fast. Utseendet er én knapp (`TemaBryter.tsx`): hvert trykk bytter mellom
   systemets, lyst og mørkt utseende, først til det motsatte av det systemet viser, så til det
   samme og så til systemet igjen (`nesteTema`, `tema.ts`), så de to første trykkene alltid endrer
   utseendet. Ikonet viser valget, og på PC står navnet ved. På mobil står knappen i toppfeltet ved
@@ -873,8 +872,10 @@ organisasjoner og kobles via `medlemmer` med en rolle.
     og kan lage en organisasjon fra velgeren.
 
   På smale skjermer står «Til oppfølging» først når noe venter.
-- Plattform (plattformadministratorene, GitHub-variabelen `ADMIN_EPOSTER`) har tre punkter i
-  menyen, som også er fanene på siden. Plattformoversikt: se over (antallet som venter på
+- Plattform (plattformadministratorene, GitHub-variabelen `ADMIN_EPOSTER`) står ikke i menyen.
+  Plattformadministratoren har et tannhjul ved navnet sitt (nederst i sidemenyen på PC, i
+  toppfeltet på mobil og nederst i menyarket), med tallet for uleste e-poster i innboksen, og det
+  åpner Plattform med fanene Plattformoversikt, Organisasjoner, Drift og Innboks. Plattformoversikt: se over (antallet som venter på
   godkjenning, står på fanen). Organisasjoner: alle organisasjonene med brukerne under
   organisasjonen de er med i (søket finner også en bruker), detaljer med behandling,
   funksjonene, brukerne (moduler, passkeys og de andre organisasjonene de er med i), bruk,
@@ -1599,11 +1600,14 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   emnet, og workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push og henter
   innholdet og vedleggene (inntil 10 MB hvert) fra Resend. Plattformadministratorene leser den under
   Plattform → Innboks; html-en vises i en sandkasse uten skript og bilder fra nettet. De arkiverer og
-  sletter e-posten med knappene i lista, og svarer rett fra e-posten (`innboks_svar`: svarene, sendt
-  gjennom Resend med e-posten sitert og i samme tråd, én gang per svar-id). Slettes etter 12 måneder.
-  Bare funksjonene når tabellene, og funksjonene for plattformadministratorene krever en betrodd
-  forespørsel (`0132_innboks.sql`, `0140_innboks_arkiv_svar.sql`, `server/src/innboks.ts`,
-  [domene.md](domene.md))
+  sletter e-posten med knappene i lista, krysser av for flere og merker dem som lest eller ulest,
+  arkiverer eller sletter dem på én gang (`behandle_innboks`), og svarer eller videresender rett fra
+  e-posten (`innboks_svar`: svarene, sendt gjennom Resend med e-posten sitert og i samme tråd, og
+  videresendingene, med egen tekst over e-posten og vedleggene som er valgt; én gang per id).
+  Slettes etter 12 måneder. Bare funksjonene når tabellene, og funksjonene for
+  plattformadministratorene krever en betrodd forespørsel (`0132_innboks.sql`,
+  `0140_innboks_arkiv_svar.sql`, `0142_innboks_flere.sql`, `0143_innboks_videresend.sql`,
+  `server/src/innboks.ts`, [domene.md](domene.md))
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

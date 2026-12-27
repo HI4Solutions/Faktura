@@ -1,7 +1,8 @@
--- Innboksen for plattformen (0132_innboks.sql, 0140_innboks_arkiv_svar.sql): webhooken i API-et
--- lagrer e-posten Resend melder, workeren varsler én gang og lagrer innholdet og vedleggene, og
--- plattformadministratoren (betrodd) leser, merker, arkiverer, svarer og sletter. Tabellene er
--- stengt; alt går gjennom funksjonene.
+-- Innboksen for plattformen (0132_innboks.sql, 0140_innboks_arkiv_svar.sql, 0142_innboks_flere.sql,
+-- 0143_innboks_videresend.sql): webhooken i API-et lagrer e-posten Resend melder, workeren varsler én
+-- gang og lagrer innholdet og vedleggene, og plattformadministratoren (betrodd) leser, merker,
+-- arkiverer, svarer, videresender og sletter, én og én eller flere på én gang. Tabellene er stengt;
+-- alt går gjennom funksjonene.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -61,6 +62,8 @@ select test.feiler(format('select faktura.bestill_innboks_henting(%L)', :'e1'), 
 select test.feiler($$select faktura.admin_innboks(true)$$, 'FA403');
 select test.feiler(format('select faktura.arkiver_innboks(%L, true)', :'e1'), 'FA403');
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', 'x', null)$$, :'e1'), 'FA403');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', null, null)$$, :'e1'), 'FA403');
+select test.feiler(format($$select faktura.behandle_innboks(array[%L]::uuid[], 'slett')$$, :'e1'), 'FA403');
 
 -- Workeren: varsler bare første gang, og lagrer innholdet og vedleggene.
 \c :worker
@@ -169,6 +172,37 @@ select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(),
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, '{}', null, 'Re', 'x', null)$$, :'e1'), '23514');
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', '', null)$$, :'e1'), '23514');
 
+-- Videresendingen (sendt gjennom Resend av API-et): lagres én gang, sammen med svarene, med
+-- vedleggene som ble med. Teksten kan være tom (bare e-posten sendes videre).
+select gen_random_uuid() as v1 \gset
+select test.er(faktura.lagre_innboks_videresending(:'v1', :'e1', array['kollega@example.com'], array['leder@example.com'],
+  'Fwd: Spørsmål om faktura', '', array['faktura.pdf'], 're_videre_1'), true, 'videresendingen er lagret');
+select test.er(faktura.lagre_innboks_videresending(:'v1', :'e1', array['kollega@example.com'], null,
+  'Fwd: Spørsmål om faktura', '', null, 're_videre_1'), false, 'den samme videresendingen igjen');
+select faktura.admin_innboks_epost(:'e1')->'svar' as svar \gset
+select test.er(jsonb_array_length(:'svar'::jsonb), 2, 'svaret og videresendingen');
+select test.er((:'svar'::jsonb)->0->>'type', 'svar', 'først svaret');
+select test.er((:'svar'::jsonb)->0->'vedlegg', '[]'::jsonb, 'svaret uten vedlegg');
+select test.er((:'svar'::jsonb)->1->>'id', :'v1', 'så videresendingen');
+select test.er((:'svar'::jsonb)->1->>'type', 'videresending', 'typen');
+select test.er((:'svar'::jsonb)->1->'til', '["kollega@example.com"]'::jsonb, 'til');
+select test.er((:'svar'::jsonb)->1->'kopi', '["leder@example.com"]'::jsonb, 'kopi');
+select test.er((:'svar'::jsonb)->1->>'tekst', '', 'uten egen tekst');
+select test.er((:'svar'::jsonb)->1->'vedlegg', '["faktura.pdf"]'::jsonb, 'vedlegget som ble med');
+select test.er((:'svar'::jsonb)->1->>'sendt_av', 'Innboks Admin', 'videresendt av');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'videresendt', 'true', 'videresendt i lista');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'besvart', 'true', 'fortsatt besvart');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'videresendt', 'false', 'den andre er ikke videresendt');
+-- Bare videresendt er ikke besvart.
+select test.er(faktura.lagre_innboks_videresending(gen_random_uuid(), :'gammel', array['kollega@example.com'], null, 'Fwd',
+  'Se under.', null, null), true, 'den andre er videresendt');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'videresendt', 'true', 'videresendt');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'besvart', 'false', 'men ikke besvart');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', null, null)$$, gen_random_uuid()), 'FA404');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, '{}', null, 'Fwd', '', null, null)$$, :'e1'), '23514');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', repeat('x', 100001), null, null)$$, :'e1'), '23514');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', array_fill('a.pdf'::text, array[51]), null)$$, :'e1'), '23514');
+
 -- Den daglige jobben sletter det som er eldre enn 12 måneder, med vedleggene.
 \c :worker
 select test.er(faktura.slett_gammel_innboks(), 1, 'den gamle');
@@ -180,6 +214,44 @@ select test.er((faktura.admin_innboks()->>'totalt')::int, 1, 'én igjen');
 select faktura.slett_innboks(:'e1');
 select test.er((faktura.admin_innboks()->>'totalt')::int, 0, 'slettet');
 select test.feiler(format('select faktura.slett_innboks(%L)', :'e1'), 'FA404');
+
+-- Flere på én gang (avkrysset i lista): lest, ulest, arkiver, tilbake og slett. Svaret er hvor mange
+-- som ble endret; e-post som er borte, hoppes over.
+select faktura.motta_innboks_epost('re_innboks_3', now() - interval '3 minutes', 'a@example.com', null, null, 'Én', null)->>'id' as f1 \gset
+select faktura.motta_innboks_epost('re_innboks_4', now() - interval '2 minutes', 'b@example.com', null, null, 'To', null)->>'id' as f2 \gset
+select faktura.motta_innboks_epost('re_innboks_5', now() - interval '1 minute', 'c@example.com', null, null, 'Tre', null)->>'id' as f3 \gset
+select test.er(faktura.innboks_uleste(), 3, 'tre nye, uleste');
+select test.er(faktura.behandle_innboks(array[:'f1', :'f2']::uuid[], 'lest'), 2, 'to merket som lest');
+select test.er(faktura.innboks_uleste(), 1, 'én ulest igjen');
+select test.er(faktura.admin_innboks_epost(:'f1')->>'lest_av', 'Innboks Admin', 'lest av');
+select faktura.admin_innboks_epost(:'f1')->>'lest' as f1_lest \gset
+select test.er(faktura.behandle_innboks(array[:'f1', :'f3']::uuid[], 'lest'), 2, 'lest igjen, og en ny');
+select test.er(faktura.admin_innboks_epost(:'f1')->>'lest', :'f1_lest', 'den første lesingen står');
+select test.er(faktura.innboks_uleste(), 0, 'alle lest');
+select test.er(faktura.behandle_innboks(array[:'f1', :'f2', :'f3']::uuid[], 'ulest'), 3, 'tre merket som ulest');
+select test.er(faktura.innboks_uleste(), 3, 'tre uleste igjen');
+select test.er(faktura.admin_innboks_epost(:'f1')->>'lest_av', null, 'ingen har lest');
+-- Arkivert er også lest; de andre står.
+select test.er(faktura.behandle_innboks(array[:'f2', :'f3']::uuid[], 'arkiver'), 2, 'to arkivert');
+select test.er(faktura.admin_innboks()->'antall', '{"innboks": 1, "uleste": 1, "arkiv": 2}'::jsonb, 'tallene for fanene etter arkiveringen');
+select test.er((faktura.admin_innboks(true)->>'uleste')::int, 0, 'de arkiverte er lest');
+select test.er(faktura.admin_innboks_epost(:'f2')->>'lest_av', 'Innboks Admin', 'arkivert er lest av');
+select test.er(faktura.admin_innboks_epost(:'f1')->>'arkivert', null, 'den som ikke var valgt, står i innboksen');
+select test.er(faktura.behandle_innboks(array[:'f2']::uuid[], 'tilbake'), 1, 'én tilbake til innboksen');
+select test.er(faktura.admin_innboks()->'antall', '{"innboks": 2, "uleste": 1, "arkiv": 1}'::jsonb, 'tallene for fanene etter flyttingen');
+select test.er(faktura.admin_innboks_epost(:'f2')->>'lest' is not null, true, 'tilbake: fortsatt lest');
+-- Slett: en som er borte, og en som står to ganger, telles ikke.
+select test.er(faktura.behandle_innboks(array[:'f1', :'f3', :'f3', gen_random_uuid()::text]::uuid[], 'slett'), 2, 'to slettet');
+select test.er((faktura.admin_innboks()->>'totalt')::int, 1, 'én igjen i innboksen');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'id', :'f2', 'den som ikke var valgt');
+select test.er((faktura.admin_innboks(true)->>'totalt')::int, 0, 'den arkiverte er slettet');
+select test.er(faktura.behandle_innboks(array[:'f1']::uuid[], 'lest'), 0, 'borte: ingenting å endre');
+select test.er(faktura.behandle_innboks('{}', 'ulest'), 0, 'ingen valgt');
+select test.feiler(format($$select faktura.behandle_innboks(array[%L]::uuid[], 'flytt')$$, :'f2'), 'FA400');
+select test.feiler(format($$select faktura.behandle_innboks(array[%L]::uuid[], null)$$, :'f2'), 'FA400');
+select test.feiler($$select faktura.behandle_innboks(array_fill(gen_random_uuid(), array[501]), 'lest')$$, 'FA400');
+select test.er(faktura.behandle_innboks(array_fill(:'f2'::uuid, array[500]), 'slett'), 1, '500 er lov');
+select test.er((faktura.admin_innboks()->>'totalt')::int, 0, 'tomt igjen');
 
 \c :migrator
 select test.er((select count(*) from faktura.innboks_vedlegg where epost_id = :'e1'), 0::bigint, 'vedleggene er borte med e-posten');

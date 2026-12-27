@@ -1,4 +1,4 @@
-// Plattformadministrasjon i fire faner, som også er egne punkter i menyen (Plattform): Oversikt
+// Plattformadministrasjon i fire faner, bak tannhjulet ved navnet (PlattformKnapp i meny.tsx): Oversikt
 // (plattformadministratorens egen oversikt: kontoer og organisasjoner som venter på godkjenning,
 // driftsproblemer, bruken og funksjonene i bruk), Organisasjoner (alle organisasjonene med brukerne
 // de har, søk, detaljer med funksjonene, eksport, og standarden for nye), Drift og Innboks (e-posten

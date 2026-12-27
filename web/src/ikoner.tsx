@@ -483,3 +483,10 @@ export const IkonSvar = (p: P) => (
     <path d="M4.5 11.5H14a6 6 0 0 1 6 6V19" />
   </Ikon>
 );
+// Videresend: svarpila speilet (fremover).
+export const IkonVideresend = (p: P) => (
+  <Ikon {...p}>
+    <path d="M14.5 6 20 11.5 14.5 17" />
+    <path d="M19.5 11.5H10a6 6 0 0 0-6 6V19" />
+  </Ikon>
+);
