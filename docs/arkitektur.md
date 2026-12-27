@@ -199,6 +199,13 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   sjekker nøkkelen og krypterer hemmeligheten, bare workeren dekrypterer og sender
 - `ehf_sendinger`: hver EHF-sending med status (levert, venter, feilet). Kommer den ikke
   fram, sender workeren e-post i stedet
+- `innkommende_fakturaer` og `ehf_mottak`: EHF-fakturaene og kreditnotaene leverandørene sender
+  til organisasjoner som tar imot EHF (valget sende, ta imot eller begge under Innstillinger →
+  Faktura → EHF). Workeren ser etter nye hos Recommand hvert tiende minutt, lagrer EHF-fila,
+  PDF-en og vedleggene i fakturabøtta, merker dokumentet som lest hos Recommand og sender e-post
+  og push til dem som kan registrere betalinger. De ligger under Fakturaer → Innkommende, med
+  merke på det som er nytt (til noen har åpnet det) og på det som ikke er betalt. Bare workeren
+  skriver dem (`0139_ehf_mottak.sql`, `server/src/ehfMottak.ts`, [ehf.md](ehf.md))
 - `banktransaksjoner`: innbetalinger lest fra organisasjonens egne bankkontoer gjennom open
   banking (Enable Banking, type `bank` i `integrasjoner`: egen applikasjon per organisasjon,
   privat nøkkel KMS-kryptert, bare workeren bruker den). Workeren henter på faste tider hver
