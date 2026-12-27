@@ -6,7 +6,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { lagApi } from "../src/api.js";
 import { config } from "../src/config.js";
-import { avsendernavn, lagSvar, MAKS_SITAT, meldingsId } from "../src/innboks.js";
+import { avsendernavn, htmlSomTekst, lagSvar, lagVideresending, MAKS_SITAT, MAKS_VIDERESENDT, meldingsId } from "../src/innboks.js";
 import { settKryptering } from "../src/kryptering.js";
 import { settPushSender } from "../src/push.js";
 import { resendEpost, settEpost, settLokalOppgavekjorer, type EpostMelding, type Oppgave } from "../src/tjenester.js";
@@ -75,6 +75,107 @@ describe("svaret fra innboksen", () => {
     expect(meldingsId("uten-krollalfa")).toBeNull();
     expect(meldingsId("<æøå@example.com>")).toBeNull();
     expect(meldingsId(null)).toBeNull();
+  });
+});
+
+describe("videresendingen fra innboksen", () => {
+  const original = {
+    fra: "Kari Kunde <kari@example.com>",
+    til: ["post@adminkonsoll.no"],
+    kopi: ["kopi@example.com"],
+    mottatt: "2026-12-26 09:00:00.123456+00",
+    emne: "Spørsmål om faktura",
+    tekst: "Hei!\r\n\r\nKan dere sende <fakturaen> på nytt?",
+    html: "<p>Ikke denne</p>",
+  };
+  const id = "22222222-2222-4222-8222-222222222222";
+  const vedlegg = [{ filnavn: "faktura.pdf", type: "application/pdf", data: Buffer.from("%PDF-") }];
+
+  it("egen tekst over e-posten, med avsender, dato, emne og mottakere, og vedleggene som er valgt", () => {
+    const m = lagVideresending({ id, original, til: ["kollega@example.com"], kopi: ["leder@example.com"], emne: "Fwd: Spørsmål om faktura", tekst: "Kan du ta denne?\r\nTakk!\n\n", vedlegg });
+    expect(m).toMatchObject({
+      fraNavn: "Admin Konsoll",
+      til: ["kollega@example.com"],
+      kopi: ["leder@example.com"],
+      svarTil: config.kontaktEpost,
+      emne: "Fwd: Spørsmål om faktura",
+      vedlegg,
+      idempotensnokkel: `innboks-videresending-${id}`,
+    });
+    // Ny for mottakeren: ikke i tråden til e-posten.
+    expect(m.headers).toBeUndefined();
+    // Norsk tid (vintertid: UTC + 1). Teksten i e-posten, ikke html-en, når den har tekst.
+    expect(m.tekst).toBe(
+      "Kan du ta denne?\nTakk!\n\n---------- Videresendt e-post ----------\nFra: Kari Kunde <kari@example.com>\nDato: 26.12.2026 kl. 10:00\n" +
+        "Emne: Spørsmål om faktura\nTil: post@adminkonsoll.no\nKopi: kopi@example.com\n\nHei!\n\nKan dere sende <fakturaen> på nytt?\n",
+    );
+    expect(m.html).toContain("<div>Kan du ta denne?<br>Takk!</div>");
+    expect(m.html).toContain("---------- Videresendt e-post ----------<br>Fra: Kari Kunde &lt;kari@example.com&gt;<br>Dato: 26.12.2026 kl. 10:00<br>");
+    expect(m.html).toContain("Hei!<br><br>Kan dere sende &lt;fakturaen&gt; på nytt?");
+    expect(m.html).not.toContain("<fakturaen>");
+    expect(m.html).not.toContain("Ikke denne");
+  });
+
+  it("uten egen tekst: bare e-posten; uten tekst i e-posten: html-en som tekst; uten vedlegg: ingen", () => {
+    const m = lagVideresending({
+      id,
+      original: { ...original, til: [], kopi: [], emne: "", tekst: " ", html: "<p>Hei &amp; takk!</p><p>Mvh<br>Kari</p>" },
+      til: ["kollega@example.com"],
+      kopi: [],
+      emne: "Fwd:",
+      tekst: " \n ",
+      vedlegg: [],
+    });
+    expect(m.tekst).toBe("---------- Videresendt e-post ----------\nFra: Kari Kunde <kari@example.com>\nDato: 26.12.2026 kl. 10:00\nEmne: (uten emne)\n\nHei & takk!\n\nMvh\nKari\n");
+    expect(m.html).toMatch(/^<div style="[^"]*"><p style="margin:0 0 12px;/);
+    expect(m.html).toContain("Hei &amp; takk!<br><br>Mvh<br>Kari");
+    expect(m.vedlegg).toBeUndefined();
+    // Uten tekst og html: bare hodet.
+    expect(lagVideresending({ id, original: { ...original, tekst: null, html: null }, til: ["a@example.com"], kopi: [], emne: "Fwd", tekst: "", vedlegg: [] }).tekst).toMatch(/Kopi: kopi@example\.com\n$/);
+  });
+
+  it("lange e-poster videresendes bare delvis", () => {
+    const m = lagVideresending({ id, original: { ...original, tekst: "a".repeat(MAKS_VIDERESENDT + 10) }, til: ["a@example.com"], kopi: [], emne: "Fwd", tekst: "", vedlegg: [] });
+    expect(m.tekst).toContain(`\n${"a".repeat(MAKS_VIDERESENDT)}\n[…]\n`);
+    expect(m.tekst).not.toContain("a".repeat(MAKS_VIDERESENDT + 1));
+  });
+});
+
+describe("html som tekst (videresending av e-post uten tekstdel)", () => {
+  it("uten hodet, stilene, skriptene og kommentarene, med linjeskift og tegnene tilbake", () => {
+    const html =
+      '<!DOCTYPE html><html><head><title>Nyhetsbrev</title><style>p { color: red }</style></head><body>' +
+      '<!-- skjult --><script type="text/javascript">alert("x")</script><h1>Hei,\n  Kari</h1>' +
+      "<p>Fakturaen&nbsp;er sendt &mdash; &laquo;fint&raquo; &#229;&#xF8; &#128512; &ukjent; &#0; &#xD800;</p>" +
+      "<table><tr><td>Beløp</td><td>1&nbsp;250,00</td></tr><tr><td>Forfall</td><td>10.01.2027</td></tr></table>" +
+      '<ul><li>En</li><li>To</li></ul><div>Mvh<br/>Admin Konsoll</div><a href="https://example.com">Lenke</a></body></html>';
+    expect(htmlSomTekst(html)).toBe(
+      "Hei, Kari\n\nFakturaen er sendt — «fint» åø 😀 &ukjent; &#0; &#xD800;\n\nBeløp 1 250,00\nForfall 10.01.2027\n\n• En\n• To\n\nMvh\nAdmin Konsoll\nLenke",
+    );
+  });
+
+  it("en blokk eller tagg som aldri lukkes, tar resten; store bokstaver går like bra", () => {
+    expect(htmlSomTekst("<P>Synlig</P><STYLE type=x>skjult")).toBe("Synlig");
+    expect(htmlSomTekst("Før<!-- aldri lukket <p>Etter</p>")).toBe("Før");
+    expect(htmlSomTekst("<p>Tekst <b")).toBe("Tekst <b");
+    expect(htmlSomTekst("")).toBe("");
+  });
+
+  it("bruker kort tid også på html som er laget for å være treg", () => {
+    const start = Date.now();
+    for (const html of [
+      "<".repeat(200_000),
+      "<style".repeat(50_000),
+      "<!--".repeat(50_000),
+      "<br".repeat(100_000),
+      "</p ".repeat(100_000),
+      "</td>".repeat(100_000) + "x",
+      " ".repeat(200_000) + "x",
+      "&#".repeat(100_000),
+      "&nbsp;".repeat(100_000) + "\n x",
+      `<p>${"a ".repeat(500_000)}</p>`,
+    ]) htmlSomTekst(html);
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 });
 
@@ -392,8 +493,10 @@ describe.skipIf(!process.env.DATABASE_URL)("innboksen for plattformen", () => {
 
       // Står på e-posten og i lista.
       const etter = (await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data;
-      expect(etter.svar).toMatchObject([{ id: svarId, til: ["svar@example.com"], kopi: ["kollega@example.com"], emne: `Re: Arkiv og svar ${k}`, tekst: "Hei Kari!\nDen kommer i dag." }]);
-      expect(await finn(`Arkiv og svar ${k}`)).toMatchObject({ besvart: true });
+      expect(etter.svar).toMatchObject([
+        { id: svarId, type: "svar", til: ["svar@example.com"], kopi: ["kollega@example.com"], emne: `Re: Arkiv og svar ${k}`, tekst: "Hei Kari!\nDen kommer i dag.", vedlegg: [] },
+      ]);
+      expect(await finn(`Arkiv og svar ${k}`)).toMatchObject({ besvart: true, videresendt: false });
 
       // Feiler sendingen, lagres ingenting, og feilen vises.
       feil = new Error("Resend: The hi4.no domain is not verified.");
@@ -409,6 +512,105 @@ describe.skipIf(!process.env.DATABASE_URL)("innboksen for plattformen", () => {
     // Slettet med svarene.
     expect((await kall("DELETE", `/api/admin/innboks/${i.id}`, admin)).status).toBe(204);
     expect((await kall("PUT", `/api/admin/innboks/${i.id}/arkivert`, admin, { arkivert: true })).status).toBe(404);
+  });
+
+  it("videresender e-posten med egen tekst og vedleggene som er valgt (én gang, også når den sendes igjen)", async () => {
+    const e: Epost = {
+      from: "Kari Kunde <kari@example.com>",
+      to: ["post@adminkonsoll.no"],
+      cc: null,
+      reply_to: null,
+      subject: `Videresend ${k}`,
+      text: "Hei!\nVedlagt er fakturaen.",
+      html: null,
+      attachments: [
+        { id: "att_vpdf", filename: "faktura.pdf", content_type: "application/pdf", size: 5, content_disposition: "attachment", content_id: null },
+        { id: "att_vstor", filename: "stor.zip", content_type: "application/zip", size: 11 * 1024 * 1024, content_disposition: "attachment", content_id: null },
+      ],
+    };
+    resend.eposter.set(`re_${k}_7`, e);
+    resend.filer.set("att_vpdf", Buffer.from("%PDF-"));
+    await webhook(melding(`re_${k}_7`, e));
+    await kjorKo();
+    const i = await finn(`Videresend ${k}`);
+    expect(i).toMatchObject({ besvart: false, videresendt: false });
+    const [pdf, stor] = (await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data.vedlegg;
+    expect(pdf).toMatchObject({ filnavn: "faktura.pdf", lagret: true });
+    expect(stor).toMatchObject({ filnavn: "stor.zip", lagret: false });
+
+    const sendte: EpostMelding[] = [];
+    let feil: Error | null = null;
+    settEpost({
+      async send(m) {
+        if (feil) throw feil;
+        sendte.push(m);
+        return { id: `re_videre_${sendte.length}` };
+      },
+    });
+    try {
+      const vId = crypto.randomUUID();
+      const v = { id: vId, til: ["kollega@example.com"], emne: `Fwd: Videresend ${k}`, tekst: "Kan du se på denne?\r\n", vedlegg: [pdf.id] };
+      const sti = `/api/admin/innboks/${i.id}/videresend`;
+      expect((await kall("POST", sti, vanlig, v)).status).toBe(403);
+      expect(await kall("POST", sti, admin, { ...v, til: [] })).toMatchObject({ status: 400, data: { error: "Skriv hvem e-posten skal videresendes til" } });
+      expect(await kall("POST", sti, admin, { ...v, til: ["ikke en adresse"] })).toMatchObject({ status: 400, data: { error: "Ugyldig e-postadresse" } });
+      expect(await kall("POST", sti, admin, { ...v, emne: " \n" })).toMatchObject({ status: 400, data: { error: "Skriv et emne" } });
+      expect((await kall("POST", sti, admin, { ...v, vedlegg: ["ikke-en-id"] })).status).toBe(400);
+      // Et vedlegg som ikke er lagret (for stort), eller som ikke hører til e-posten, sendes ikke.
+      expect((await kall("POST", sti, admin, { ...v, vedlegg: [stor.id] })).status).toBe(404);
+      expect((await kall("POST", sti, admin, { ...v, vedlegg: [crypto.randomUUID()] })).status).toBe(404);
+      expect((await kall("POST", `/api/admin/innboks/${crypto.randomUUID()}/videresend`, admin, v)).status).toBe(404);
+      expect(sendte).toHaveLength(0);
+
+      expect(await kall("POST", sti, admin, v)).toMatchObject({ status: 201, data: { ok: true, ny: true } });
+      expect(sendte).toHaveLength(1);
+      expect(sendte[0]).toMatchObject({
+        fraNavn: "Admin Konsoll",
+        til: ["kollega@example.com"],
+        kopi: [],
+        svarTil: config.kontaktEpost,
+        emne: `Fwd: Videresend ${k}`,
+        idempotensnokkel: `innboks-videresending-${vId}`,
+      });
+      expect(sendte[0].headers).toBeUndefined();
+      expect(sendte[0].vedlegg).toHaveLength(1);
+      expect(sendte[0].vedlegg![0]).toMatchObject({ filnavn: "faktura.pdf", type: "application/pdf" });
+      expect(Buffer.from(sendte[0].vedlegg![0].data).toString()).toBe("%PDF-");
+      expect(sendte[0].tekst).toMatch(
+        new RegExp(
+          `^Kan du se på denne\\?\\n\\n---------- Videresendt e-post ----------\\nFra: Kari Kunde <kari@example\\.com>\\n` +
+            `Dato: \\d\\d\\.\\d\\d\\.\\d{4} kl\\. \\d\\d:\\d\\d\\nEmne: Videresend ${k}\\nTil: post@adminkonsoll\\.no\\n\\nHei!\\nVedlagt er fakturaen\\.\\n$`,
+        ),
+      );
+
+      // Den samme igjen (et nytt forsøk fra appen): ikke sendt to ganger.
+      expect(await kall("POST", sti, admin, v)).toMatchObject({ status: 200, data: { ok: true, ny: false } });
+      expect(sendte).toHaveLength(1);
+
+      // Uten egen tekst og uten vedlegg.
+      const tom = { id: crypto.randomUUID(), til: ["leder@example.com"], kopi: ["kollega@example.com"], emne: `Fwd: Videresend ${k}` };
+      expect(await kall("POST", sti, admin, tom)).toMatchObject({ status: 201, data: { ok: true, ny: true } });
+      expect(sendte[1].tekst).toMatch(/^---------- Videresendt e-post ----------\n/);
+      expect(sendte[1].vedlegg).toBeUndefined();
+
+      // Står på e-posten (sammen med svarene) og i lista: videresendt, men ikke besvart.
+      expect((await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data.svar).toMatchObject([
+        { id: vId, type: "videresending", til: ["kollega@example.com"], kopi: [], emne: `Fwd: Videresend ${k}`, tekst: "Kan du se på denne?", vedlegg: ["faktura.pdf"] },
+        { id: tom.id, type: "videresending", til: ["leder@example.com"], kopi: ["kollega@example.com"], tekst: "", vedlegg: [] },
+      ]);
+      expect(await finn(`Videresend ${k}`)).toMatchObject({ videresendt: true, besvart: false });
+
+      // Feiler sendingen, lagres ingenting, og feilen vises.
+      feil = new Error("Resend: Attachment too large.");
+      expect(await kall("POST", sti, admin, { ...v, id: crypto.randomUUID() })).toMatchObject({
+        status: 502,
+        data: { error: "E-posten ble ikke videresendt: Resend: Attachment too large." },
+      });
+      expect((await kall("GET", `/api/admin/innboks/${i.id}`, admin)).data.svar).toHaveLength(2);
+    } finally {
+      settEpost(resendEpost);
+    }
+    expect((await kall("DELETE", `/api/admin/innboks/${i.id}`, admin)).status).toBe(204);
   });
 
   it("flere på én gang: merker de valgte som lest og ulest, arkiverer, flytter tilbake og sletter dem", async () => {

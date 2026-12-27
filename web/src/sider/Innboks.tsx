@@ -7,14 +7,15 @@
 // Hver e-post i lista har knapper for å arkivere (eller flytte tilbake fra arkivet) og slette. Med
 // avkrysningen foran hver e-post (og «Velg alle») velges flere, som merkes som lest eller ulest,
 // arkiveres, flyttes tilbake eller slettes på én gang; med Shift velges alle mellom to. I e-posten
-// svarer plattformadministratoren rett fra appen; svaret sendes fra Admin Konsoll med e-posten
-// sitert under, og står på e-posten etterpå.
+// svarer eller videresender plattformadministratoren rett fra appen. Svaret sendes fra Admin Konsoll
+// med e-posten sitert under; videresendingen med egen tekst (valgfri) over e-posten og vedleggene
+// som er krysset av. Begge står på e-posten etterpå.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, hent, lastNed } from "../api";
 import { Dialog, Feil, Laster, Tom, useData, useHandling } from "../felles";
 import { dato, iDag, leggTilDager } from "../format";
-import { IkonArkiv, IkonBinders, IkonEpost, IkonInnboks, IkonSlett, IkonSvar } from "../ikoner";
+import { IkonArkiv, IkonBinders, IkonEpost, IkonInnboks, IkonSlett, IkonSvar, IkonVideresend } from "../ikoner";
 
 type Rad = {
   id: string;
@@ -26,6 +27,7 @@ type Rad = {
   lest: boolean;
   arkivert: boolean;
   besvart: boolean;
+  videresendt: boolean;
   vedlegg: number;
   hentet: boolean;
   hentefeil: string | null;
@@ -42,7 +44,18 @@ const GJORT: Record<Handling, string> = {
 const eposter = (n: number) => (n === 1 ? "1 e-post" : `${n} e-poster`);
 // «totalt» og «uleste» gjelder lista (innboksen eller arkivet); «antall» har tallene for fanene.
 type Liste = { totalt: number; uleste: number; antall: { innboks: number; uleste: number; arkiv: number }; eposter: Rad[] };
-type Svar = { id: string; sendt: string; sendt_av: string | null; til: string[]; kopi: string[]; emne: string; tekst: string };
+// Svarene og videresendingene som er sendt fra e-posten (vedlegg: navnene på dem som ble med).
+type Svar = {
+  id: string;
+  type: "svar" | "videresending";
+  sendt: string;
+  sendt_av: string | null;
+  til: string[];
+  kopi: string[];
+  emne: string;
+  tekst: string;
+  vedlegg: string[];
+};
 type Vedlegg = { id: string; filnavn: string | null; type: string; storrelse: number; innebygd: boolean; lagret: boolean };
 type Epost = {
   id: string;
@@ -61,7 +74,7 @@ type Epost = {
   arkivert: string | null;
   vedlegg: Vedlegg[];
   svar: Svar[];
-  svar_fra: string; // adressen svarene sendes fra
+  svar_fra: string; // adressen svarene og videresendingene sendes fra
 };
 
 // Sier fra til tallet i menyen (useUlesteInnboks) at en e-post er lest, ulest eller slettet.
@@ -136,6 +149,11 @@ export function svarAdresser(e: { fra: string; svar_til: string[] }) {
 export function svarEmne(emne: string) {
   const t = emne.trim();
   return /^(re|sv|aw)\s*:/i.test(t) ? t : `Re: ${t}`.trim();
+}
+// «Fwd: …», men ikke en til foran en videresending («Fwd:», «Fw:», «VS:», «WG:», «TR:»).
+export function videresendEmne(emne: string) {
+  const t = emne.trim();
+  return /^(fwd?|vs|wg|tr)\s*:/i.test(t) ? t : `Fwd: ${t}`.trim();
 }
 // «a@x.no, b@y.no» (komma, semikolon eller mellomrom mellom) → adressene.
 const adresser = (t: string) => t.split(/[,;\s]+/).filter(Boolean);
@@ -387,6 +405,11 @@ export function Innboks() {
                           <IkonSvar storrelse={15} />
                         </span>
                       )}
+                      {e.videresendt && (
+                        <span className="innboks-besvart" role="img" aria-label="Videresendt" title="Videresendt">
+                          <IkonVideresend storrelse={15} />
+                        </span>
+                      )}
                       {e.vedlegg > 0 && (
                         <span className="innboks-binders" role="img" aria-label={e.vedlegg === 1 ? "1 vedlegg" : `${e.vedlegg} vedlegg`}>
                           <IkonBinders storrelse={15} />
@@ -446,8 +469,9 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
   const [visning, settVisning] = useState<"tekst" | "html">("tekst");
   const [bilder, settBilder] = useState(false);
   const [sletter, settSletter] = useState(false);
-  const [svarer, settSvarer] = useState(false);
-  const [sendt, settSendt] = useState(false);
+  // Skjemaet som er åpent (svar eller videresend), og det som sist ble sendt (kvitteringen).
+  const [skjema, settSkjema] = useState<"svar" | "videresend" | null>(null);
+  const [sendt, settSendt] = useState<"svar" | "videresend" | null>(null);
   const [forsok, settForsok] = useState(0);
 
   // Åpnet er lest: lista og tallet i menyen oppdateres.
@@ -483,6 +507,13 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
       await last();
       endret();
     });
+  // Svaret eller videresendingen er sendt: skjemaet lukkes, og kvitteringen og historikken vises.
+  const ferdig = async () => {
+    settSendt(skjema);
+    settSkjema(null);
+    await last();
+    endret();
+  };
 
   return (
     <div className="innboks-epost">
@@ -583,35 +614,34 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
       )}
 
       {e.svar.length > 0 && (
-        <section className="innboks-svarene" aria-label="Svar som er sendt">
+        <section className="innboks-svarene" aria-label="Svar og videresendinger som er sendt">
           {e.svar.map((s) => (
             <div key={s.id} className="innboks-svar">
               <p className="dempet liten">
-                <IkonSvar storrelse={14} /> Svar sendt {tidspunkt(s.sendt)}
+                {s.type === "videresending" ? <IkonVideresend storrelse={14} /> : <IkonSvar storrelse={14} />}
+                {s.type === "videresending" ? "Videresendt" : "Svar sendt"} {tidspunkt(s.sendt)}
                 {s.sendt_av ? ` av ${s.sendt_av}` : ""} til {[...s.til, ...s.kopi].join(", ")}
               </p>
-              <pre className="innboks-tekst">{s.tekst}</pre>
+              {s.tekst && <pre className="innboks-tekst">{s.tekst}</pre>}
+              {s.vedlegg.length > 0 && (
+                <p className="dempet liten">
+                  <IkonBinders storrelse={14} /> {s.vedlegg.join(", ")}
+                </p>
+              )}
             </div>
           ))}
         </section>
       )}
-      {sendt && !svarer && (
+      {sendt && !skjema && (
         <div className="melding ok" role="status">
-          Svaret er sendt.
+          {sendt === "videresend" ? "E-posten er videresendt." : "Svaret er sendt."}
         </div>
       )}
 
-      {svarer ? (
-        <SvarSkjema
-          e={e}
-          avbryt={() => settSvarer(false)}
-          sendt={async () => {
-            settSvarer(false);
-            settSendt(true);
-            await last();
-            endret();
-          }}
-        />
+      {skjema === "videresend" ? (
+        <VideresendSkjema e={e} avbryt={() => settSkjema(null)} sendt={ferdig} />
+      ) : skjema === "svar" ? (
+        <SvarSkjema e={e} avbryt={() => settSkjema(null)} sendt={ferdig} />
       ) : (
       <div className="knapper innboks-knapper">
         {sletter ? (
@@ -642,11 +672,21 @@ function EpostVisning({ id, endret, lukk }: { id: string; endret: () => void; lu
               className="primar"
               disabled={h.opptatt}
               onClick={() => {
-                settSendt(false);
-                settSvarer(true);
+                settSendt(null);
+                settSkjema("svar");
               }}
             >
               Svar
+            </button>
+            <button
+              type="button"
+              disabled={h.opptatt}
+              onClick={() => {
+                settSendt(null);
+                settSkjema("videresend");
+              }}
+            >
+              Videresend
             </button>
             <button
               type="button"
@@ -727,6 +767,92 @@ function SvarSkjema({ e, sendt, avbryt }: { e: Epost; sendt: () => void | Promis
       <div className="knapper">
         <button type="submit" className="primar" disabled={h.opptatt}>
           {h.opptatt ? "Sender …" : "Send svar"}
+        </button>
+        <button type="button" disabled={h.opptatt} onClick={avbryt}>
+          Avbryt
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Videresendingen: til en ny mottaker, «Fwd: …», med egen tekst over (valgfritt) og e-posten under (det
+// gjør serveren), og vedleggene som er lagret, krysset av fra start. Id-en lages når skjemaet åpnes,
+// som i svaret.
+function VideresendSkjema({ e, sendt, avbryt }: { e: Epost; sendt: () => void | Promise<void>; avbryt: () => void }) {
+  const h = useHandling();
+  const [id] = useState(() => crypto.randomUUID());
+  const [til, settTil] = useState("");
+  const [kopi, settKopi] = useState("");
+  const [emne, settEmne] = useState(() => videresendEmne(e.emne));
+  const [tekst, settTekst] = useState("");
+  const lagret = e.vedlegg.filter((v) => !v.innebygd && v.lagret);
+  const ikkeLagret = e.vedlegg.filter((v) => !v.innebygd && !v.lagret).length;
+  const [valgte, settValgte] = useState<Set<string>>(() => new Set(lagret.map((v) => v.id)));
+  const velg = (vid: string, ja: boolean) =>
+    settValgte((f) => {
+      const n = new Set(f);
+      if (ja) n.add(vid);
+      else n.delete(vid);
+      return n;
+    });
+  const send = (ev: FormEvent) => {
+    ev.preventDefault();
+    void h.kjor(async () => {
+      await api("POST", `/admin/innboks/${e.id}/videresend`, {
+        id,
+        til: adresser(til),
+        kopi: adresser(kopi),
+        emne,
+        tekst,
+        vedlegg: lagret.filter((v) => valgte.has(v.id)).map((v) => v.id),
+      });
+      await sendt();
+    });
+  };
+  return (
+    <form className="innboks-svarskjema" onSubmit={send}>
+      <h3>Videresend</h3>
+      <label>
+        Til
+        <input value={til} onChange={(v) => settTil(v.target.value)} required autoComplete="off" spellCheck={false} autoFocus placeholder="Flere adresser med komma mellom" />
+      </label>
+      <label>
+        Kopi (valgfritt)
+        <input value={kopi} onChange={(v) => settKopi(v.target.value)} autoComplete="off" spellCheck={false} placeholder="Flere adresser med komma mellom" />
+      </label>
+      <label>
+        Emne
+        <input value={emne} onChange={(v) => settEmne(v.target.value)} required maxLength={998} />
+      </label>
+      <label>
+        Din tekst (valgfritt)
+        <textarea value={tekst} onChange={(v) => settTekst(v.target.value)} rows={6} maxLength={100000} />
+        <span className="felt-hjelp">
+          Sendes fra Admin Konsoll ({e.svar_fra}), med teksten din øverst og e-posten under (avsender, dato, emne og innhold). Svar kommer hit til innboksen.
+        </span>
+      </label>
+      {lagret.length > 0 && (
+        <fieldset className="innboks-velg-vedlegg">
+          <legend>Vedlegg som sendes med</legend>
+          {lagret.map((v) => (
+            <label key={v.id} className="avkryss">
+              <input type="checkbox" checked={valgte.has(v.id)} onChange={(ev) => velg(v.id, ev.currentTarget.checked)} />
+              <span className="innboks-filnavn">{v.filnavn ?? "vedlegg"}</span>
+              <span className="dempet innboks-str">{storrelse(v.storrelse)}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {ikkeLagret > 0 && (
+        <p className="felt-hjelp">
+          {ikkeLagret === 1 ? "Ett vedlegg" : `${ikkeLagret} vedlegg`} var for stort til å lagres her og kan ikke sendes med.
+        </p>
+      )}
+      <Feil melding={h.feil} />
+      <div className="knapper">
+        <button type="submit" className="primar" disabled={h.opptatt}>
+          {h.opptatt ? "Sender …" : "Videresend"}
         </button>
         <button type="button" disabled={h.opptatt} onClick={avbryt}>
           Avbryt

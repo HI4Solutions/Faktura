@@ -1397,7 +1397,7 @@ tr.ulest td:first-child, .liste-rad.ulest .tittel { font-weight: 650; }
 @media (max-width: 560px) {
   .innboks-handlinger { flex-basis: 100%; padding-left: 14px; }
 }
-/* Svarene som er sendt, og skjemaet for et nytt svar. */
+/* Svarene og videresendingene som er sendt, og skjemaet for et nytt svar eller en videresending. */
 .innboks-svarene { display: grid; gap: 12px; margin-top: 16px; }
 .innboks-svar { border-left: 3px solid var(--aksent-lys); padding-left: 12px; }
 .innboks-svar p { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
@@ -1405,6 +1405,12 @@ tr.ulest td:first-child, .liste-rad.ulest .tittel { font-weight: 650; }
 .innboks-svarskjema { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kant); }
 .innboks-svarskjema h3 { margin: 0 0 10px; font-size: 1rem; }
 .innboks-svarskjema textarea { min-height: 9rem; resize: vertical; }
+.innboks-velg-vedlegg { display: grid; gap: 8px; padding: 10px 12px 12px; margin: 4px 0 12px; }
+.innboks-velg-vedlegg legend { font-size: 0.83rem; font-weight: 600; color: var(--tekst-2); padding: 0 4px; }
+.innboks-velg-vedlegg label.avkryss { align-items: center; margin: 0; min-width: 0; }
+.innboks-velg-vedlegg input[type="checkbox"] { margin: 0; }
+.innboks-velg-vedlegg .innboks-filnavn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.innboks-velg-vedlegg .innboks-str { flex: none; margin-left: auto; }
 .innboks-epost .melding.ok { margin-top: 14px; }
 .admin td.hel-linje { white-space: nowrap; }
 .admin-detaljer > p:first-child { margin-top: 0; }

@@ -6,11 +6,13 @@
 // med API-nøkkelen. Nøkkelen må ha full tilgang: en nøkkel som bare kan sende, får ikke lese
 // e-posten som kommer inn, og da står det i innboksen hva som må gjøres.
 //
-// Plattformadministratoren arkiverer, sletter og svarer, og kan krysse av for flere e-poster og merke
-// dem som lest eller ulest, arkivere eller slette dem på én gang (0142_innboks_flere.sql). Svaret
-// sendes fra Admin Konsoll gjennom Resend med svaradressen til innboksen (KONTAKT_EPOST), og lagres
-// på e-posten (0140_innboks_arkiv_svar.sql).
-// Ingenting sendes videre på e-post eller besvares automatisk (det kunne gitt en sløyfe).
+// Plattformadministratoren arkiverer, sletter, svarer og videresender, og kan krysse av for flere
+// e-poster og merke dem som lest eller ulest, arkivere eller slette dem på én gang
+// (0142_innboks_flere.sql). Svaret sendes fra Admin Konsoll gjennom Resend med svaradressen til
+// innboksen (KONTAKT_EPOST), og lagres på e-posten (0140_innboks_arkiv_svar.sql). Videresendingen
+// sendes på samme måte, med egen tekst over e-posten og vedleggene som er valgt
+// (0143_innboks_videresend.sql).
+// Ingenting videresendes eller besvares automatisk (det kunne gitt en sløyfe).
 import { Hono, type Context } from "hono";
 import { Resend, type ErrorResponse } from "resend";
 import { z } from "zod";
@@ -273,16 +275,124 @@ const Svar = z
     tekst: z
       .string()
       .max(100_000, "Svaret er for langt")
-      .transform((t) => t.replace(/\r\n?/g, "\n").replace(/\s+$/, ""))
+      .transform((t) => t.replace(/\r\n?/g, "\n").trimEnd())
       .refine((t) => t.trim().length > 0, "Skriv svaret"),
   })
   .refine((s) => s.til.length + s.kopi.length <= 20, "Svaret kan ha høyst 20 mottakere");
 
 // ---------------------------------------------------------------------------
+// Videresending fra innboksen
+// ---------------------------------------------------------------------------
+
+export const MAKS_VIDERESENDT = 200_000; // tegn av e-posten som videresendes, under teksten
+
+// Tegnene som oftest står med navn i html-en (de med tall regnes ut).
+const TEGN: Record<string, string> = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'",
+  aring: "å", Aring: "Å", oslash: "ø", Oslash: "Ø", aelig: "æ", AElig: "Æ",
+  auml: "ä", Auml: "Ä", ouml: "ö", Ouml: "Ö", uuml: "ü", Uuml: "Ü", eacute: "é", Eacute: "É", egrave: "è",
+  ndash: "–", mdash: "—", hellip: "…", laquo: "«", raquo: "»", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+  bull: "•", middot: "·", euro: "€", copy: "©", reg: "®", trade: "™", shy: "", zwnj: "", zwj: "",
+};
+
+// Html-en som ren tekst, for e-post uten tekstdel (nyhetsbrev o.l.): uten hodet, stilene, skriptene
+// og kommentarene, med linjeskift for avsnitt, rader og lister, uten tagger og med tegnene (&amp; …)
+// tilbake. Går gjennom html-en én gang, også når en tagg aldri lukkes (en blokk som ikke lukkes, tar
+// resten).
+export function htmlSomTekst(html: string): string {
+  let t = "";
+  let fra = 0;
+  const start = /<!--|<(head|style|script|title|noscript|template)(?=[\s>/])/gi;
+  for (let m = start.exec(html); m; m = start.exec(html)) {
+    t += html.slice(fra, m.index);
+    const slutt = m[1] ? new RegExp(`</${m[1]}\\s*>`, "gi") : /-->/g;
+    slutt.lastIndex = m.index + m[0].length;
+    const s = slutt.exec(html);
+    fra = s ? s.index + s[0].length : html.length;
+    start.lastIndex = fra;
+  }
+  t += html.slice(fra);
+  return t
+    .replace(/\s+/g, " ")
+    .replace(/<br\b[^<>]*>/gi, "\n")
+    .replace(/<\/(p|h[1-6]|blockquote|table)\s*>/gi, "\n\n")
+    .replace(/<\/(div|tr|li|ul|ol|section|article|header|footer)\s*>/gi, "\n")
+    .replace(/<li\b[^<>]*>/gi, "• ")
+    .replace(/<\/t[dh]\s*>/gi, " ")
+    .replace(/<[^<>]*>/g, "")
+    .replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});/gi, (hele, navn: string) => {
+      if (navn[0] !== "#") return TEGN[navn] ?? hele;
+      const kode = navn[1] === "x" || navn[1] === "X" ? parseInt(navn.slice(2), 16) : Number(navn.slice(1));
+      return kode > 0 && kode <= 0x10ffff && (kode < 0xd800 || kode > 0xdfff) ? String.fromCodePoint(kode) : hele;
+    })
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+type Videresendes = { fra: string; til: string[]; kopi: string[]; mottatt: string; emne: string; tekst: string | null; html: string | null };
+export type Vedlegg = { filnavn: string; data: Uint8Array; type?: string };
+
+// Videresendingen som e-post: det plattformadministratoren skrev (kan være tomt), så e-posten med
+// avsender, dato, emne og mottakere og teksten i den (html-en som tekst når e-posten ikke har tekst,
+// og høyst MAKS_VIDERESENDT tegn), og vedleggene som er valgt. Den er ny for mottakeren (ikke i en
+// tråd); svaradressen er innboksen.
+export function lagVideresending(o: { id: string; original: Videresendes; til: string[]; kopi: string[]; emne: string; tekst: string; vedlegg: Vedlegg[] }): EpostMelding {
+  const kilde = (o.original.tekst?.trim() ? o.original.tekst : htmlSomTekst(o.original.html ?? "")).replace(/\r\n?/g, "\n").trim();
+  const innhold = kilde.length > MAKS_VIDERESENDT ? `${kilde.slice(0, MAKS_VIDERESENDT)}\n[…]` : kilde;
+  const hode = [
+    "---------- Videresendt e-post ----------",
+    `Fra: ${o.original.fra}`,
+    `Dato: ${norskTid(o.original.mottatt)}`,
+    `Emne: ${o.original.emne || "(uten emne)"}`,
+    ...(o.original.til.length ? [`Til: ${o.original.til.join(", ")}`] : []),
+    ...(o.original.kopi.length ? [`Kopi: ${o.original.kopi.join(", ")}`] : []),
+  ];
+  const egen = o.tekst.replace(/\r\n?/g, "\n").trimEnd().replace(/^\n+/, "");
+  const tekst = `${egen ? `${egen}\n\n` : ""}${hode.join("\n")}\n${innhold ? `\n${innhold}\n` : ""}`;
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">',
+    ...(egen ? [`<div>${somHtml(egen)}</div>`] : []),
+    `<p style="margin:${egen ? "20px" : "0"} 0 12px;color:#5d6785">${hode.map(escHtml).join("<br>")}</p>`,
+    ...(innhold ? [`<div>${somHtml(innhold)}</div>`] : []),
+    "</div>",
+  ].join("");
+  return {
+    fraNavn: "Admin Konsoll",
+    til: o.til,
+    kopi: o.kopi,
+    svarTil: config.kontaktEpost,
+    emne: o.emne,
+    tekst,
+    html,
+    vedlegg: o.vedlegg.length ? o.vedlegg : undefined,
+    idempotensnokkel: `innboks-videresending-${o.id}`,
+  };
+}
+
+const Videresending = z
+  .object({
+    id: z.string().uuid(), // laget av appen, som i svaret
+    til: z.array(Adresse).min(1, "Skriv hvem e-posten skal videresendes til").max(20),
+    kopi: z.array(Adresse).max(20).default([]),
+    emne: z
+      .string()
+      .transform((t) => t.replace(/[\r\n]+/g, " ").trim())
+      .pipe(z.string().min(1, "Skriv et emne").max(998)),
+    tekst: z
+      .string()
+      .max(100_000, "Teksten er for lang")
+      .default("")
+      .transform((t) => t.replace(/\r\n?/g, "\n").trimEnd()),
+    vedlegg: z.array(z.string().uuid()).max(50, "Velg høyst 50 vedlegg").default([]),
+  })
+  .refine((v) => v.til.length + v.kopi.length <= 20, "E-posten kan ha høyst 20 mottakere");
+
+// ---------------------------------------------------------------------------
 // Plattformadministratoren: monteres under /api/admin (plattformadmin med totrinn, verifisering.ts)
 // ---------------------------------------------------------------------------
 
-// Filnavnet i Content-Disposition: bare trygge tegn i reservenavnet, og hele navnet i filename*.
 // Flere e-poster på én gang (avkrysset i lista). Lista viser de nyeste 300, så «Velg alle» er aldri
 // mer enn 300.
 const Flere = z.object({
@@ -290,6 +400,7 @@ const Flere = z.object({
   handling: z.enum(["lest", "ulest", "arkiver", "tilbake", "slett"]),
 });
 
+// Filnavnet i Content-Disposition: bare trygge tegn i reservenavnet, og hele navnet i filename*.
 function vedleggshode(filnavn: string | null): string {
   const navn = (filnavn ?? "vedlegg").replace(/[\r\n"\\/]/g, "_").slice(0, 200) || "vedlegg";
   return `attachment; filename="${navn.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(navn)}`;
@@ -345,6 +456,37 @@ export function innboksAdminRuter() {
       db.query("select faktura.lagre_innboks_svar($1, $2, $3, $4, $5, $6, $7)", [s.id, id, s.til, s.kopi, s.emne, s.tekst, resendId]),
     );
     logg("INFO", "Svar sendt fra innboksen", { innboks_id: id, mottakere: s.til.length + s.kopi.length });
+    return c.json({ ok: true, ny: true }, 201);
+  });
+  // Videresend e-posten med egen tekst over og vedleggene som er valgt (de lagrede). Den samme igjen
+  // (nytt forsøk fra appen) sendes ikke to ganger.
+  r.post("/innboks/:id/videresend", async (c) => {
+    const id = uuid(c);
+    const v = Videresending.parse(await c.req.json());
+    const hentet = await somBetrodd(bruker(c), async (db) => {
+      const e = (await en<{ d: Videresendes & { svar: { id: string }[] } }>(db, "select faktura.admin_innboks_epost($1) as d", [id]))!.d;
+      if (e.svar.some((x) => x.id === v.id)) return null;
+      const vedlegg: Vedlegg[] = [];
+      for (const vid of new Set(v.vedlegg)) {
+        const x = (await en<{ filnavn: string | null; type: string; data: Buffer }>(db, "select filnavn, type, data from faktura.admin_innboks_vedlegg($1, $2)", [id, vid]))!;
+        vedlegg.push({ filnavn: x.filnavn?.trim() || "vedlegg", type: x.type, data: x.data });
+      }
+      return { e, vedlegg };
+    });
+    if (!hentet) return c.json({ ok: true, ny: false });
+    let resendId: string;
+    try {
+      resendId = (await epost().send(lagVideresending({ id: v.id, original: hentet.e, til: v.til, kopi: v.kopi, emne: v.emne, tekst: v.tekst, vedlegg: hentet.vedlegg }))).id;
+    } catch (f) {
+      logg("WARNING", "E-posten i innboksen ble ikke videresendt", { innboks_id: id, feil: (f as Error).message });
+      throw new ApiFeil(502, `E-posten ble ikke videresendt: ${(f as Error).message}`);
+    }
+    await somBetrodd(bruker(c), (db) =>
+      db.query("select faktura.lagre_innboks_videresending($1, $2, $3, $4, $5, $6, $7, $8)", [
+        v.id, id, v.til, v.kopi, v.emne, v.tekst, hentet.vedlegg.map((x) => x.filnavn), resendId,
+      ]),
+    );
+    logg("INFO", "E-post videresendt fra innboksen", { innboks_id: id, mottakere: v.til.length + v.kopi.length, vedlegg: hentet.vedlegg.length });
     return c.json({ ok: true, ny: true }, 201);
   });
   r.put("/innboks/:id/lest", async (c) => {

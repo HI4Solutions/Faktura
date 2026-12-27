@@ -1,7 +1,8 @@
--- Innboksen for plattformen (0132_innboks.sql, 0140_innboks_arkiv_svar.sql, 0142_innboks_flere.sql):
--- webhooken i API-et lagrer e-posten Resend melder, workeren varsler én gang og lagrer innholdet og
--- vedleggene, og plattformadministratoren (betrodd) leser, merker, arkiverer, svarer og sletter, én
--- og én eller flere på én gang. Tabellene er stengt; alt går gjennom funksjonene.
+-- Innboksen for plattformen (0132_innboks.sql, 0140_innboks_arkiv_svar.sql, 0142_innboks_flere.sql,
+-- 0143_innboks_videresend.sql): webhooken i API-et lagrer e-posten Resend melder, workeren varsler én
+-- gang og lagrer innholdet og vedleggene, og plattformadministratoren (betrodd) leser, merker,
+-- arkiverer, svarer, videresender og sletter, én og én eller flere på én gang. Tabellene er stengt;
+-- alt går gjennom funksjonene.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -61,6 +62,7 @@ select test.feiler(format('select faktura.bestill_innboks_henting(%L)', :'e1'), 
 select test.feiler($$select faktura.admin_innboks(true)$$, 'FA403');
 select test.feiler(format('select faktura.arkiver_innboks(%L, true)', :'e1'), 'FA403');
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', 'x', null)$$, :'e1'), 'FA403');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', null, null)$$, :'e1'), 'FA403');
 select test.feiler(format($$select faktura.behandle_innboks(array[%L]::uuid[], 'slett')$$, :'e1'), 'FA403');
 
 -- Workeren: varsler bare første gang, og lagrer innholdet og vedleggene.
@@ -169,6 +171,37 @@ select test.er(faktura.admin_innboks()->'eposter'->1->>'besvart', 'false', 'den 
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', 'x', null)$$, gen_random_uuid()), 'FA404');
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, '{}', null, 'Re', 'x', null)$$, :'e1'), '23514');
 select test.feiler(format($$select faktura.lagre_innboks_svar(gen_random_uuid(), %L, array['x@example.com'], null, 'Re', '', null)$$, :'e1'), '23514');
+
+-- Videresendingen (sendt gjennom Resend av API-et): lagres én gang, sammen med svarene, med
+-- vedleggene som ble med. Teksten kan være tom (bare e-posten sendes videre).
+select gen_random_uuid() as v1 \gset
+select test.er(faktura.lagre_innboks_videresending(:'v1', :'e1', array['kollega@example.com'], array['leder@example.com'],
+  'Fwd: Spørsmål om faktura', '', array['faktura.pdf'], 're_videre_1'), true, 'videresendingen er lagret');
+select test.er(faktura.lagre_innboks_videresending(:'v1', :'e1', array['kollega@example.com'], null,
+  'Fwd: Spørsmål om faktura', '', null, 're_videre_1'), false, 'den samme videresendingen igjen');
+select faktura.admin_innboks_epost(:'e1')->'svar' as svar \gset
+select test.er(jsonb_array_length(:'svar'::jsonb), 2, 'svaret og videresendingen');
+select test.er((:'svar'::jsonb)->0->>'type', 'svar', 'først svaret');
+select test.er((:'svar'::jsonb)->0->'vedlegg', '[]'::jsonb, 'svaret uten vedlegg');
+select test.er((:'svar'::jsonb)->1->>'id', :'v1', 'så videresendingen');
+select test.er((:'svar'::jsonb)->1->>'type', 'videresending', 'typen');
+select test.er((:'svar'::jsonb)->1->'til', '["kollega@example.com"]'::jsonb, 'til');
+select test.er((:'svar'::jsonb)->1->'kopi', '["leder@example.com"]'::jsonb, 'kopi');
+select test.er((:'svar'::jsonb)->1->>'tekst', '', 'uten egen tekst');
+select test.er((:'svar'::jsonb)->1->'vedlegg', '["faktura.pdf"]'::jsonb, 'vedlegget som ble med');
+select test.er((:'svar'::jsonb)->1->>'sendt_av', 'Innboks Admin', 'videresendt av');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'videresendt', 'true', 'videresendt i lista');
+select test.er(faktura.admin_innboks()->'eposter'->0->>'besvart', 'true', 'fortsatt besvart');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'videresendt', 'false', 'den andre er ikke videresendt');
+-- Bare videresendt er ikke besvart.
+select test.er(faktura.lagre_innboks_videresending(gen_random_uuid(), :'gammel', array['kollega@example.com'], null, 'Fwd',
+  'Se under.', null, null), true, 'den andre er videresendt');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'videresendt', 'true', 'videresendt');
+select test.er(faktura.admin_innboks()->'eposter'->1->>'besvart', 'false', 'men ikke besvart');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', null, null)$$, gen_random_uuid()), 'FA404');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, '{}', null, 'Fwd', '', null, null)$$, :'e1'), '23514');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', repeat('x', 100001), null, null)$$, :'e1'), '23514');
+select test.feiler(format($$select faktura.lagre_innboks_videresending(gen_random_uuid(), %L, array['x@example.com'], null, 'Fwd', '', array_fill('a.pdf'::text, array[51]), null)$$, :'e1'), '23514');
 
 -- Den daglige jobben sletter det som er eldre enn 12 måneder, med vedleggene.
 \c :worker
