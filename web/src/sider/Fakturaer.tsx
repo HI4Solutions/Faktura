@@ -808,7 +808,7 @@ export function FakturaSkjema() {
       )}
       {!orgData.data.kontonr && (
         <div className="melding info">
-          Legg inn kontonummer under <Link to="/innstillinger?fane=faktura&del=betaling">Innstillinger → Faktura → Betaling og purring</Link> før du sender fakturaer.
+          Legg inn kontonummer under <Link to="/innstillinger?fane=faktura&del=kontoer">Innstillinger → Faktura → Kontonumre</Link> før du sender fakturaer.
         </div>
       )}
       {fraAssistent && <div className="melding info">Fylt ut av AI-assistenten. Se over kunde, linjer og datoer før du sender.</div>}

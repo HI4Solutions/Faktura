@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react
 import { api, hent, lastOppLogo } from "../api";
 import { Dialog, EpostlisteFelt, Feil, Laster, tall, tilEpostliste, ugyldigeEposter, useData, useHandling } from "../felles";
 import { erAdmin, harFunksjon, harModul, MODULNAVN, useKonto, type MinOrg, type ModulKode } from "../konto";
-import { dato, orgnr } from "../format";
+import { dato, kontonummer, orgnr } from "../format";
 import { orgnrGyldig } from "../personnummer";
 import { Totrinn } from "./Totrinn";
 import { AppOgVarsler } from "./Varsler";
@@ -20,7 +20,7 @@ import type { Avtaler } from "../avtaler";
 import { MineOpplysninger } from "../mineOpplysninger";
 import { SlettKonto } from "../slettKonto";
 
-type OrgDel = "organisasjon" | "faktura" | "betaling";
+type OrgDel = "organisasjon" | "faktura" | "betaling" | "kontonr";
 type InnstillingFane = "organisasjon" | "faktura" | "personal" | "lonn" | "konto" | "app";
 
 // Fanene i innstillingene: organisasjonens bare for eier og administrator. Regnskapsbyråer
@@ -202,7 +202,7 @@ export function Innstillinger() {
           )}
           {del === "logo" && <Logo />}
           {del === "betaling" && <OrgSkjemaDel del="betaling" skjema={skjema} />}
-          {del === "kontoer" && <Kontoer />}
+          {del === "kontoer" && <Kontonumre skjema={skjema} />}
           {del === "bank" && <BankKobling />}
           {del === "ehf" && <EhfSending />}
           {del === "systemer" && <ApiNokler />}
@@ -839,13 +839,15 @@ function MinKonto({ del }: { del: string }) {
 const DELFELT: Record<OrgDel, string[]> = {
   organisasjon: ["navn", "orgnr", "innehaver", "standard_avsender", "adresse", "postnr", "poststed", "epost", "telefon", "mva_registrert", "foretaksregisteret", "ai_aktiv"],
   faktura: ["standard_forfall_dager", "standard_gebyr", "standard_dager_foer_forfall", "kopi_til", "kopi_tekst", "farge"],
-  betaling: ["kontonr", "bruk_kid", "purring_auto", "purring_dager", "purregebyr"],
+  betaling: ["bruk_kid", "purring_auto", "purring_dager", "purregebyr"],
+  kontonr: ["kontonr"],
 };
 const tilSkjema = (d: any) => ({
   ...d,
   standard_gebyr: String(d.standard_gebyr).replace(".", ","),
   purregebyr: String(d.purregebyr ?? 0).replace(".", ","),
   kopi_tekst: (d.kopi_til ?? []).join(", "),
+  kontonr: kontonummer(d.kontonr),
 });
 
 function useOrgSkjema(aktiv: boolean) {
@@ -927,18 +929,12 @@ function OrgSkjemaDel({ del, skjema }: { del: OrgDel; skjema: OrgSkjema }) {
         purring_dager: Number(o.purring_dager),
         purregebyr: tall(String(o.purregebyr ?? 0)),
       });
-      const ktnr = (o.kontonr ?? "").replace(/[\s.]/g, "");
-      if (ktnr !== (data.kontonr ?? "")) {
-        if (!confirm(`Endre kontonummeret til ${ktnr}? Alle eiere får beskjed på e-post.`)) return;
-        kropp.kontonr = ktnr || null;
-      }
     }
     const r = await h.kjor(() => api("PATCH", `/org/${org!.id}`, kropp));
     if (r) {
       settLagret(true);
       skjema.lagret(r, del);
       oppdater();
-      if ("kontonr" in kropp) kontoerEndret();
     }
   }
 
@@ -1080,11 +1076,9 @@ function OrgSkjemaDel({ del, skjema }: { del: OrgDel; skjema: OrgSkjema }) {
       {del === "betaling" && (
         <>
           <h2 style={{ marginTop: 0 }}>Betaling</h2>
-          <label style={{ maxWidth: 320 }}>
-            Kontonummer (standard)
-            <input inputMode="numeric" {...felt("kontonr")} placeholder="1234.56.78901" />
-            <span className="felt-hjelp">Brukes på fakturaene om ikke en annen konto er valgt. Alle eiere får beskjed når det endres.</span>
-          </label>
+          <p className="dempet liten">
+            Kontonumrene står under <Link to="/innstillinger?fane=faktura&del=kontoer">Kontonumre</Link>.
+          </p>
           <label>
             <input type="checkbox" {...avkryss("bruk_kid")} /> Bruk KID (krever KID-avtale med banken)
           </label>
@@ -1972,12 +1966,32 @@ function Regnskapsforer() {
   );
 }
 
-// Flere kontonumre, f.eks. egen konto for husleie. Velges per faktura og gjentakelse.
-function Kontoer() {
-  const { org } = useKonto();
+// Kontonumrene på ett sted: hovedkontonummeret, og rett under de alternative (f.eks. en egen konto
+// for husleie), som velges på hver faktura og gjentakende faktura.
+function Kontonumre({ skjema }: { skjema: OrgSkjema }) {
+  const { org, oppdater } = useKonto();
   const { data, last } = useData(() => hent(`/org/${org!.id}/kontoer`), [org?.id]);
   const [ny, settNy] = useState({ navn: "", kontonr: "" });
+  const [lagret, settLagret] = useState(false);
   const h = useHandling();
+  const hoved = useHandling();
+  const { o, settO } = skjema;
+
+  // Hovedkontonummeret: alle eiere får beskjed på e-post når det endres.
+  async function lagreHoved(ev: FormEvent) {
+    ev.preventDefault();
+    settLagret(false);
+    const ktnr = (o.kontonr ?? "").replace(/[\s.]/g, "");
+    if (ktnr === (skjema.data.kontonr ?? "")) return settLagret(true);
+    if (!confirm(`Endre hovedkontonummeret til ${kontonummer(ktnr) || "(ingen)"}? Alle eiere får beskjed på e-post.`)) return;
+    const r = await hoved.kjor(() => api("PATCH", `/org/${org!.id}`, { kontonr: ktnr || null }));
+    if (r) {
+      settLagret(true);
+      skjema.lagret(r, "kontonr");
+      oppdater();
+      kontoerEndret();
+    }
+  }
 
   async function leggTil(ev: FormEvent) {
     ev.preventDefault();
@@ -1989,27 +2003,50 @@ function Kontoer() {
     }
   }
 
+  if (!o || !skjema.data) return <Laster />;
   return (
-    <div className="kort">
-      <h2 style={{ marginTop: 0 }}>Flere kontonumre</h2>
+    <div className="kort kontonumre">
+      <h2 style={{ marginTop: 0 }}>Kontonumre</h2>
       <p className="dempet liten">
-        Standardkontoen står over. Her kan du legge til flere, f.eks. en egen konto for husleie, og velge konto på hver faktura og
-        gjentakende faktura.
+        Hovedkontonummeret står på fakturaene når ingen annen konto er valgt. Under det kan du legge til alternative kontonumre, f.eks. en
+        egen konto for husleie, og velge konto på hver faktura og gjentakende faktura.
       </p>
-      {(data ?? []).length > 0 && (
+      <form onSubmit={lagreHoved} className="rad">
+        <label>
+          Hovedkontonummer
+          <input
+            inputMode="numeric"
+            value={o.kontonr ?? ""}
+            onChange={(e) => (settO({ ...o, kontonr: e.target.value }), settLagret(false))}
+            placeholder="1234.56.78901"
+          />
+          <span className="felt-hjelp">Alle eiere får beskjed på e-post når det endres.</span>
+        </label>
+        <label>
+          &nbsp;
+          <button className="primar" disabled={hoved.opptatt}>
+            Lagre
+          </button>
+        </label>
+      </form>
+      <Feil melding={hoved.feil} />
+      {lagret && <div className="melding ok">Lagret.</div>}
+
+      <h3>Alternative kontonumre</h3>
+      {(data ?? []).length > 0 ? (
         <table className="kompakt">
           <tbody>
             {(data ?? []).map((k: any) => (
               <tr key={k.id}>
                 <td>{k.navn}</td>
-                <td className="tall">{k.kontonr.replace(/^(\d{4})(\d{2})(\d{5})$/, "$1.$2.$3")}</td>
+                <td className="tall">{kontonummer(k.kontonr)}</td>
                 <td className="hoyre">
                   <button
                     type="button"
                     className="lenke"
                     disabled={h.opptatt}
                     onClick={() =>
-                      confirm(`Fjerne ${k.navn}? Utkast og gjentakende fakturaer som bruker den, går over til standardkontoen.`) &&
+                      confirm(`Fjerne ${k.navn}? Utkast og gjentakende fakturaer som bruker den, går over til hovedkontonummeret.`) &&
                       h.kjor(async () => (await api("DELETE", `/org/${org!.id}/kontoer/${k.id}`), true)).then(() => (last(), kontoerEndret()))
                     }
                   >
@@ -2020,6 +2057,8 @@ function Kontoer() {
             ))}
           </tbody>
         </table>
+      ) : (
+        data && <p className="liten dempet">Ingen alternative kontonumre ennå.</p>
       )}
       <form onSubmit={leggTil} className="rad">
         <label>
@@ -2032,9 +2071,7 @@ function Kontoer() {
         </label>
         <label>
           &nbsp;
-          <button className="primar" disabled={h.opptatt}>
-            Legg til
-          </button>
+          <button disabled={h.opptatt}>Legg til</button>
         </label>
       </form>
       <Feil melding={h.feil} />
