@@ -218,8 +218,10 @@ export function settWorkerAdresse(url: string) {
 export const workerAdresse = () => config.workerUrl ?? egenAdresse;
 
 // forsinkelse: antall sekunder før oppgaven kjøres (lokalt og i tester kjøres den med en gang).
-export async function leggIKo(o: Oppgave, forsinkelse?: number): Promise<void> {
-  const oppgave = { ...o, oppgave_id: randomUUID() };
+// oppgaveId: en fast ID når det samme kan bli lagt i kø to ganger, men bare skal sendes én gang
+// (e-posten og EHF-en kjennes igjen på den).
+export async function leggIKo(o: Oppgave, forsinkelse?: number, oppgaveId: string = randomUUID()): Promise<void> {
+  const oppgave = { ...o, oppgave_id: oppgaveId };
   if (lokalKjorer) return lokalKjorer(oppgave);
   const adresse = workerAdresse();
   if (!config.tasksKo || !adresse || !config.tasksInvokerSa) {

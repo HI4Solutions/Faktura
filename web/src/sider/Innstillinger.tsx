@@ -8,6 +8,7 @@ import { orgnrGyldig } from "../personnummer";
 import { Totrinn } from "./Totrinn";
 import { AppOgVarsler } from "./Varsler";
 import { EhfSending } from "./Ehf";
+import { ApiNokler } from "./ApiNokler";
 import { BankKobling, kontoerEndret } from "./Bank";
 import { BokforingOppsett } from "./LonnBokforing";
 import { AGA_SONER } from "./LonnAmeldingOppsett";
@@ -65,6 +66,7 @@ function underfaner(fane: InnstillingFane, org: MinOrg | null, orgs: MinOrg[]): 
           : []),
         ...(harFunksjon(org, "bank") ? [["bank", "Bank"] as [string, string]] : []),
         ...(faktura && org?.type !== "privatperson" && harFunksjon(org, "ehf") ? [["ehf", "EHF"] as [string, string]] : []),
+        ...(faktura ? [["systemer", "Andre systemer"] as [string, string]] : []),
       ];
     case "personal":
       return [
@@ -198,6 +200,7 @@ export function Innstillinger() {
           {del === "kontoer" && <Kontoer />}
           {del === "bank" && <BankKobling />}
           {del === "ehf" && <EhfSending />}
+          {del === "systemer" && <ApiNokler />}
         </>
       )}
       {(fane === "personal" || (fane === "lonn" && ["lonn", "betalingsfil"].includes(del))) && <PersonalOppsett del={del} />}

@@ -1736,6 +1736,9 @@ og advarslene, timene per uke og ekstratimene får bare de som ser de ansatte.
 - Workeren logger inn som medlem av `faktura_system` og ser alle organisasjoner.
 - Endring av kontonummer gir hendelsen `organisasjon.kontonr_endret`. Workeren varsler
   alle eiere på e-post.
+- Andre systemer kommer inn med en nøkkel (`/api/v1`, [api.md](api.md)). Da setter API-et
+  `app.api_nokkel` i stedet for en bruker, og `faktura.kan` gir bare `les`, `skriv`, `utsted` og
+  `bokfor` i nøkkelens egen organisasjon (`0137_api_nokler.sql`). Nøkkelen er lagret som SHA-256.
 
 ### Misbruksvern uten BankID
 

@@ -14,6 +14,8 @@ import { kontaktRuter } from "./kontakt.js";
 import { lagring, leggIKo } from "./tjenester.js";
 import { passkeyInnlogging, passkeyRuter } from "./passkey.js";
 import { adminRuter, erPlattformadmin, slaOppEnhet, verifiseringRuter } from "./verifisering.js";
+import { nokkelRuter } from "./apiNokler.js";
+import { apiV1 } from "./apiV1.js";
 import { rapportRuter } from "./rapporter.js";
 import { resendWebhook } from "./resendWebhook.js";
 import { diskRuter, googleCallback } from "./googleDisk.js";
@@ -1448,7 +1450,11 @@ export function lagApi() {
       await bruk(c, (db) =>
         alle(
           db,
-          `select r.*, b.epost as bruker_epost from faktura.revisjonslogg r left join faktura.brukere b on b.id = r.bruker_id
+          // nokkel_navn: nøkkelen til et annet system, når det er det som gjorde endringen.
+          `select r.*, b.epost as bruker_epost, n.navn as nokkel_navn
+             from faktura.revisjonslogg r
+             left join faktura.brukere b on b.id = r.bruker_id
+             left join faktura.api_nokler n on n.id = r.api_nokkel
             where r.org_id = $1 order by r.tid desc limit 200`,
           [orgId(c)],
         ),
@@ -1456,7 +1462,11 @@ export function lagApi() {
     ),
   );
 
+  org.route("/api-nokler", nokkelRuter());
+
   api.route("/org/:org", org);
+  // Andre systemer, med nøkkel i stedet for innlogging: før /api, som krever innlogging.
+  app.route("/api/v1", apiV1());
   app.route("/api", api);
   // Adresser nettstedet ikke har selv, når det ligger alene (forhåndsvisningen, landingsside/firebase.json):
   // gamle lenker til appen (e-post, bokmerker, banken, Altinn og varsler) sendes videre til appen med

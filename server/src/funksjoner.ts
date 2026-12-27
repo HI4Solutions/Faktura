@@ -14,8 +14,8 @@ import { ApiFeil } from "./feil.js";
 // Rutene (stien etter /org/:org) og funksjonene de krever. En rute kan kreve flere (AI-forslag
 // på en innbetaling krever både AI og bank).
 const RUTER: [RegExp, string][] = [
-  // Fakturaene, kundene og produktene (og AI-fakturaen): modulen Faktura.
-  [/^\/(fakturaer|kunder|produkter|vedlegg|startnummer)(\/|$)/, "faktura"],
+  // Fakturaene, kundene, produktene og nøklene for andre systemer (og AI-fakturaen): modulen Faktura.
+  [/^\/(fakturaer|kunder|produkter|vedlegg|startnummer|api-nokler)(\/|$)/, "faktura"],
   [/^\/ai\/faktura(\/|$)/, "faktura"],
   [/^\/ehf(\/|$)/, "ehf"],
   [/^\/kunder\/[^/]+\/ehf$/, "ehf"],
