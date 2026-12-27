@@ -16,8 +16,8 @@ const bruk = <T>(c: Context, fn: (db: Db) => Promise<T>) => somBruker<T>(c.get("
 const LISTE = `id, type, leverandor, leverandor_orgnr, fakturanummer, fakturadato, forfallsdato, valuta, belop, kid, kontonr,
   mottatt, sett is null as ny, betalt, pdf_sti is not null as har_pdf, jsonb_array_length(vedlegg) as vedlegg`;
 
-// Antallet nye og ubetalte, for merkene i menyen og fanen.
-const ANTALL = `select count(*) filter (where sett is null)::int as nye,
+// Antallet nye og ubetalte, for merkene i menyen og fanen (og alle, så fanen vises når det finnes noen).
+const ANTALL = `select count(*)::int as alle, count(*) filter (where sett is null)::int as nye,
   count(*) filter (where type = 'faktura' and betalt is null)::int as ubetalte,
   count(*) filter (where type = 'faktura' and betalt is null and forfallsdato < faktura.i_dag())::int as forfalte
   from faktura.innkommende_fakturaer where org_id = $1`;
@@ -51,7 +51,17 @@ export function innkommendeRuter() {
     );
   });
 
-  r.get("/innkommende/antall", async (c) => c.json(await bruk(c, (db) => en(db, ANTALL, [orgId(c)]))));
+  // Tellingen, og om organisasjonen tar imot EHF (da vises fanen også når lista er tom).
+  r.get("/innkommende/antall", async (c) =>
+    c.json(
+      await bruk(c, async (db) => ({
+        ...(await en(db, ANTALL, [orgId(c)])),
+        mottak: Boolean(
+          await en(db, "select 1 from faktura.integrasjoner where org_id = $1 and type = 'peppol' and status = 'aktiv' and konfig->>'mottak' = 'true'", [orgId(c)]),
+        ),
+      })),
+    ),
+  );
 
   // «Se etter nye»: høyst én gang i minuttet.
   r.post("/innkommende/hent", async (c) => {

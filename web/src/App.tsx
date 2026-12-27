@@ -5,7 +5,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, use
 import { api } from "./api";
 import { Feil, Laster, Tom } from "./felles";
 import {
-  KontoProvider, erAdmin, erAnsatt, harFunksjon, kanLonn, kanPersonal, kanSeLonn, kanSePersonal, kanSeRegnskap, kanSkrive, timerOgFerie, useKonto, visFakturadelen, type Funksjon,
+  KontoProvider, erAdmin, erAnsatt, harFunksjon, kanLonn, kanPersonal, kanSeFakturaer, kanSeLonn, kanSePersonal, kanSeRegnskap, kanSkrive, timerOgFerie, useKonto, visFakturadelen, type Funksjon,
 } from "./konto";
 import { Innlogging, VenterPaaGodkjenning } from "./sider/Innlogging";
 import { APP_STI } from "./appsti";
@@ -44,7 +44,9 @@ import { AppLaas } from "./Applaas";
 import { TemaBryter } from "./TemaBryter";
 import { installer } from "./pwa";
 import { Assistent } from "./assistent";
-import { iFakturadelen } from "./fakturameny";
+import { iFakturadelen, visInnkommende } from "./fakturameny";
+import { useHentInnkommendeAntall, useInnkommendeAntall } from "./innkommendeAntall";
+import { Innkommende } from "./sider/Innkommende";
 import { Hovedmeny } from "./hovedmeny";
 import { SkattekortGodkjent } from "./sider/Skattekort";
 import { Menyark, UlesteTall, bunnModuler, initialer, nye, snarveier, useBunnValg, type MenyIkon, type MenyPunkt, type Modul } from "./meny";
@@ -271,6 +273,10 @@ function Ramme() {
   const nyeBeskjeder = sted.pathname === "/beskjeder" ? 0 : uleste;
   // Uleste e-poster i innboksen for plattformen (Plattform → Innboks).
   const nyInnboks = useUlesteInnboks(!!meg?.plattformadmin);
+  // Innkommende EHF-fakturaer: merket på Fakturaer i menyen og på fanen Innkommende.
+  useHentInnkommendeAntall(org && !ansatt && visFaktura && harFunksjon(org, "ehf") && kanSeFakturaer(org) ? org.id : null);
+  const innkommende = useInnkommendeAntall();
+  const nyeInnkommende = visInnkommende(org, innkommende) ? innkommende.nye : 0;
   // Personalmodulen (Ansatte, Vaktplan, Timer, Ferie og Beskjeder): tettere på mobil (styles.css).
   const iPersonal = /^\/(ansatte|vakter|timer|ferie|beskjeder|sjekklister|lonn|fravaer|meg)(\/|$)/.test(sted.pathname);
   // Eier og administrator har Timer og Ferie som ett punkt, «Timer og ferie» (Ferie er en fane på Timer).
@@ -417,7 +423,7 @@ function Ramme() {
       ? [
           visFaktura &&
             modul("faktura", "Faktura", IkonFaktura, [
-              punkt("/fakturaer", IkonFaktura, "Fakturaer", iFakturadelen(sted.pathname)),
+              punkt("/fakturaer", IkonFaktura, "Fakturaer", iFakturadelen(sted.pathname), nyeInnkommende),
               punkt("/kunder", IkonKunder, "Kunder", sted.pathname.startsWith("/kunder")),
               punkt("/produkter", IkonProdukter, "Produkter", sted.pathname.startsWith("/produkter")),
             ]),
@@ -505,7 +511,7 @@ function Ramme() {
   const velgBareModuler = snarvei.some((s) => s.type === "modul") && bunnmoduler.length > snarvei.length;
   // Nye beskjeder som ikke står på en snarvei, gir en prikk på «Meny».
   const vist = snarvei.reduce((n, s) => n + (s.type === "modul" ? nye(s.modul) : s.type === "side" ? (s.punkt.teller ?? 0) : 0), 0);
-  const prikkPaaMeny = nyeBeskjeder + nyInnboks > vist;
+  const prikkPaaMeny = nyeBeskjeder + nyInnboks + nyeInnkommende > vist;
   // Er siden ikke i bunnmenyen (en modul som ikke står der, eller Innstillinger), er «Meny» markert.
   const iBunnmenyen =
     sted.pathname === "/" ||
@@ -652,7 +658,13 @@ function Ramme() {
         ark={ark}
         visArk={settArk}
         menyAktiv={ark === "meny" || !iBunnmenyen}
-        menyNye={prikkPaaMeny ? (nyInnboks ? `Meny (${nyeBeskjeder + nyInnboks} nye)` : `Meny (${nyeBeskjeder} nye beskjeder)`) : undefined}
+        menyNye={
+          prikkPaaMeny
+            ? nyInnboks || nyeInnkommende
+              ? `Meny (${nyeBeskjeder + nyInnboks + nyeInnkommende} nye)`
+              : `Meny (${nyeBeskjeder} nye beskjeder)`
+            : undefined
+        }
         nyFaktura={nyFaktura}
       />
       <Menyark
@@ -787,6 +799,7 @@ function Ramme() {
             <Route path="/paaminnelser" element={<Navigate to="/gjentakende?fane=paaminnelser" replace />} />
             <Route path="/paaminnelser/:id" element={<Krever kode="paaminnelser" navn="Påminnelser"><SendFraPaaminnelse /></Krever>} />
             <Route path="/innbetalinger" element={<Krever kode="bank" navn="Innbetalinger"><Innbetalinger /></Krever>} />
+            <Route path="/innkommende" element={<Krever kode="ehf" navn="Innkommende fakturaer"><Innkommende /></Krever>} />
             <Route path="/bank/tilbake" element={<Krever kode="bank" navn="Bank"><BankTilbake /></Krever>} />
             <Route path="/kunder" element={<Kunder />} />
             <Route path="/kunder/importer" element={<Krever kode="import" navn="Importer kunder"><Importer key="kunder" type="kunder" /></Krever>} />

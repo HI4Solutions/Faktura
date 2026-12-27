@@ -858,7 +858,7 @@ export function FakturaSkjema() {
             .
           </div>
         )}
-        {kunde && ehf.data?.tilkoblet && kunde.ehf && kunde.orgnr ? (
+        {kunde && ehf.data?.tilkoblet && ehf.data.sender !== false && kunde.ehf && kunde.orgnr ? (
           <div className="melding info">Sendes som EHF til {kunde.navn} (org.nr. {orgnr(kunde.orgnr)}). Kopimottakerne får en kopi på e-post.</div>
         ) : (
           kunde && !kunde.epost && <div className="melding info">Kunden har ingen e-postadresse. Fakturaen blir utstedt, men ikke sendt på e-post.</div>
@@ -1492,7 +1492,8 @@ function SendPaNytt({ faktura, ferdig }: { faktura: any; ferdig: () => void }) {
   const fast: string[] = orgData.data.kopi_til?.length ? orgData.data.kopi_til : orgData.data.epost ? [orgData.data.epost] : [];
   const ehfLevert = ["levert", "venter"].includes(faktura.ehf?.at(-1)?.status);
   // Kom ikke EHF-en fram (eller ble den aldri sendt), prøves EHF igjen for kunder som kan ta imot det.
-  const somEhf = !ehfLevert && ehfOppsett.data.tilkoblet && kunde.data.ehf && kunde.data.orgnr && faktura.selger?.orgnr;
+  // Bare når organisasjonen sender EHF (den kan ha valgt å bare ta imot).
+  const somEhf = !ehfLevert && ehfOppsett.data.tilkoblet && ehfOppsett.data.sender !== false && kunde.data.ehf && kunde.data.orgnr && faktura.selger?.orgnr;
 
   async function send(ev: FormEvent) {
     ev.preventDefault();

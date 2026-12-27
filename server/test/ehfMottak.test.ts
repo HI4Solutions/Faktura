@@ -304,7 +304,7 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-mottak via Recommand", () => {
     const l = (await api("GET", `/api/org/${org}/innkommende`, undefined, leser)).data;
     expect([l.fakturaer.length, l.nye, l.ubetalte, l.forfalte, l.kan_betale]).toEqual([4, 4, 3, 1, false]);
     expect(l.mottak).toMatchObject({ tilkoblet: true, paa: true, hentet: expect.any(String) });
-    expect((await api("GET", `/api/org/${org}/innkommende/antall`)).data).toEqual({ nye: 4, ubetalte: 3, forfalte: 1 });
+    expect((await api("GET", `/api/org/${org}/innkommende/antall`)).data).toEqual({ alle: 4, nye: 4, ubetalte: 3, forfalte: 1, mottak: true });
 
     const id = l.fakturaer.find((x: any) => x.fakturanummer === "2027-118").id;
     const d = (await api("GET", `/api/org/${org}/innkommende/${id}`, undefined, leser)).data;
@@ -326,7 +326,7 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-mottak via Recommand", () => {
     const kreditnota = l.fakturaer.find((x: any) => x.type === "kreditnota").id;
     expect((await api("POST", `/api/org/${org}/innkommende/${kreditnota}/betalt`, { dato: dag(-1) })).status).toBe(400);
     expect((await api("POST", `/api/org/${org}/innkommende/${id}/betalt`, { dato: dag(-1) })).data).toEqual({ betalt: dag(-1) });
-    expect((await api("GET", `/api/org/${org}/innkommende/antall`)).data).toEqual({ nye: 3, ubetalte: 2, forfalte: 0 });
+    expect((await api("GET", `/api/org/${org}/innkommende/antall`)).data).toEqual({ alle: 4, nye: 3, ubetalte: 2, forfalte: 0, mottak: true });
     expect((await api("POST", `/api/org/${org}/innkommende/${id}/betalt`, { dato: null })).data).toEqual({ betalt: null });
     expect((await api("GET", `/api/org/${org}/innkommende/antall`)).data.ubetalte).toBe(3);
 

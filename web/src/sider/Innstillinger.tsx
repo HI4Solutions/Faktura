@@ -2011,22 +2011,21 @@ function Kontonumre({ skjema }: { skjema: OrgSkjema }) {
         Hovedkontonummeret står på fakturaene når ingen annen konto er valgt. Under det kan du legge til alternative kontonumre, f.eks. en
         egen konto for husleie, og velge konto på hver faktura og gjentakende faktura.
       </p>
-      <form onSubmit={lagreHoved} className="rad">
+      <form onSubmit={lagreHoved}>
         <label>
           Hovedkontonummer
-          <input
-            inputMode="numeric"
-            value={o.kontonr ?? ""}
-            onChange={(e) => (settO({ ...o, kontonr: e.target.value }), settLagret(false))}
-            placeholder="1234.56.78901"
-          />
+          <div className="felt-med-knapp">
+            <input
+              inputMode="numeric"
+              value={o.kontonr ?? ""}
+              onChange={(e) => (settO({ ...o, kontonr: e.target.value }), settLagret(false))}
+              placeholder="1234.56.78901"
+            />
+            <button className="primar" disabled={hoved.opptatt}>
+              Lagre
+            </button>
+          </div>
           <span className="felt-hjelp">Alle eiere får beskjed på e-post når det endres.</span>
-        </label>
-        <label>
-          &nbsp;
-          <button className="primar" disabled={hoved.opptatt}>
-            Lagre
-          </button>
         </label>
       </form>
       <Feil melding={hoved.feil} />
@@ -2060,7 +2059,7 @@ function Kontonumre({ skjema }: { skjema: OrgSkjema }) {
       ) : (
         data && <p className="liten dempet">Ingen alternative kontonumre ennå.</p>
       )}
-      <form onSubmit={leggTil} className="rad">
+      <form onSubmit={leggTil} className="rad kontonr-ny">
         <label>
           Navn
           <input required value={ny.navn} onChange={(e) => settNy({ ...ny, navn: e.target.value })} placeholder="Husleiekonto" />
@@ -2069,10 +2068,9 @@ function Kontonumre({ skjema }: { skjema: OrgSkjema }) {
           Kontonummer
           <input required inputMode="numeric" value={ny.kontonr} onChange={(e) => settNy({ ...ny, kontonr: e.target.value })} placeholder="1234.56.78901" />
         </label>
-        <label>
-          &nbsp;
+        <div className="knapp-celle">
           <button disabled={h.opptatt}>Legg til</button>
-        </label>
+        </div>
       </form>
       <Feil melding={h.feil} />
     </div>
