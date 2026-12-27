@@ -5,6 +5,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import { lagApi } from "../src/api.js";
 import { en, somSystem } from "../src/db.js";
 import { settSsbFetch } from "../src/kpi.js";
+import { settKryptering } from "../src/kryptering.js";
 import { settLokalOppgavekjorer } from "../src/tjenester.js";
 import { gjenta } from "../src/worker.js";
 
@@ -29,6 +30,15 @@ describe.skipIf(!process.env.DATABASE_URL)("Kontoen fra gjentakelser og påminne
     // Den daglige jobben henter KPI fra SSB først. Testen skal ikke gå over nettet: svarer SSB
     // tregt, bruker den mer enn 5 sekunder. Her er SSB «nede», og jobben bruker siste kjente KPI.
     settSsbFetch((async () => new Response("nede", { status: 503 })) as typeof fetch);
+    // Jobben går også gjennom EHF-koblingene andre testfiler har lagd i samme database (for
+    // eksempel EHF-mottak). Nøkkelen deres skal ikke dekrypteres med Cloud KMS herfra: uten
+    // dekryptering hopper jobben over koblingen, uten kall til Google eller Recommand.
+    settKryptering(
+      async (t) => Buffer.from(t),
+      async () => {
+        throw new Error("Ingen dekryptering i denne testen");
+      },
+    );
     org = (await kall("POST", "/api/organisasjoner", { navn: "Kontogjenta AS", orgnr: "811000515" })).data.id;
     expect((await kall("PATCH", `/api/org/${org}`, { kontonr: "86011117947", innehaver: "Kari Nordmann" })).status).toBe(200);
     konto = (await kall("POST", `/api/org/${org}/kontoer`, { navn: "Husleiekonto", kontonr: KONTONR })).data.id;
