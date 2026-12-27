@@ -56,14 +56,14 @@ fakturaen ikke sendt ennå, legges den i kø igjen med samme oppgave-ID, så kun
 
 | | |
 |---|---|
-| `GET /konto` | Organisasjonen nøkkelen hører til: navn, org.nr., kontonummer, mva, KID, grensene, neste fakturanummer, purring og EHF |
+| `GET /konto` | Organisasjonen nøkkelen hører til: ID, navn, org.nr., kontonummer, mva, KID, grensene, neste fakturanummer, purring og EHF |
 | `POST /forhandsvisning` | PDF-en slik kunden vil se den. Tar det samme som `POST /fakturaer`, og lagrer ingenting |
 | `POST /fakturaer` | Lager, utsteder og sender fakturaen |
 | `GET /fakturaer` | Fakturaene i nummerrekkefølge |
 | `GET /fakturaer/:id` | Én faktura |
 | `GET /fakturaer/:id/pdf` | PDF-en |
 | `POST /fakturaer/:id/send` | Sender på nytt, til en ny e-postadresse hvis den er med |
-| `POST /fakturaer/:id/krediter` | Krediterer det som er igjen av fakturaen |
+| `POST /fakturaer/:id/krediter` | Krediterer det som er igjen av fakturaen. Svaret har kreditnotaen i `faktura` og fakturaen i `kreditert` |
 | `POST /fakturaer/:id/betalinger` | Registrerer en betaling |
 | `POST /fakturaer/:id/refusjoner` | Registrerer en refusjon |
 

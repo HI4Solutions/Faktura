@@ -126,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)("API-et for andre systemer", () => {
     expect(r.status).toBe(200);
     expect(r.hoder.get("cache-control")).toBe("no-store");
     expect(r.data).toEqual({
-      nokkel: "MedSide", navn: "Leverandør AS", orgnr: "923609016", kontonr: null, epost: "post@leverandor.test", mva_registrert: true, bruk_kid: true,
+      nokkel: "MedSide", id: org, navn: "Leverandør AS", orgnr: "923609016", kontonr: null, epost: "post@leverandor.test", mva_registrert: true, bruk_kid: true,
       verifisering: "ny", maks_fakturaer_mnd: 20, maks_belop_mnd: 50000, standard_forfall_dager: 14, purring_auto: false, purring_dager: expect.any(Number),
       neste_fakturanummer: 1, antall_utstedt: 0, ehf: false,
     });
@@ -362,11 +362,12 @@ describe.skipIf(!process.env.DATABASE_URL)("API-et for andre systemer", () => {
     const r = await v1("POST", `/fakturaer/${f.id}/krediter`, { ekstern_id: "kn1" });
     expect(r.status).toBe(201);
     expect(r.data.faktura).toMatchObject({ ekstern_id: "kn1", type: "kreditnota", kreditnota_for: f.id, status: "utstedt", sum_inkl_mva: -135 });
+    expect(r.data.kreditert).toMatchObject({ id: f.id, ekstern_id: "f1", status: "kreditert", kreditert_belop: 135 });
     expect(ko).toEqual([{ type: "send-faktura", faktura_id: r.data.faktura.id, send_epost: true, oppgave_id: r.data.faktura.id }]);
     await kjorKo();
     expect(sendt.at(-1)!.emne).toContain("Kreditnota");
     const igjen = await v1("POST", `/fakturaer/${f.id}/krediter`, { ekstern_id: "kn1" });
-    expect([igjen.status, igjen.data.faktura.id, ko.length]).toEqual([200, r.data.faktura.id, 0]);
+    expect([igjen.status, igjen.data.faktura.id, igjen.data.kreditert.id, ko.length]).toEqual([200, r.data.faktura.id, f.id, 0]);
     expect((await v1("GET", `/fakturaer/${f.id}`)).data.faktura).toMatchObject({ status: "kreditert", kreditert_belop: 135 });
     // Allerede kreditert, og en ID som er brukt på noe annet.
     expect((await v1("POST", `/fakturaer/${f.id}/krediter`, { ekstern_id: "kn2" })).status).toBe(409);

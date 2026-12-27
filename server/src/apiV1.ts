@@ -259,7 +259,7 @@ export function apiV1() {
         nokkel: c.get("nokkel").navn,
         ...(await en(
           db,
-          `select o.navn, o.orgnr, o.kontonr, o.epost, o.mva_registrert, o.bruk_kid, o.verifisering, o.maks_fakturaer_mnd, o.maks_belop_mnd,
+          `select o.id, o.navn, o.orgnr, o.kontonr, o.epost, o.mva_registrert, o.bruk_kid, o.verifisering, o.maks_fakturaer_mnd, o.maks_belop_mnd,
                   o.standard_forfall_dager, o.purring_auto, o.purring_dager, s.neste_fakturanummer,
                   (select count(*)::int from faktura.fakturaer f where f.org_id = o.id and f.fakturanummer is not null) as antall_utstedt,
                   faktura.har_funksjon(o.id, 'ehf')
@@ -356,6 +356,7 @@ export function apiV1() {
   });
 
   // Kreditnota på det som gjenstår av fakturaen, dagens dato. Samme ekstern_id gir samme kreditnota.
+  // kreditert: fakturaen slik den er etter kreditnotaen.
   app.post("/fakturaer/:id/krediter", async (c) => {
     const b = await kropp(c, z.strictObject({ ekstern_id: eksternId, send: z.boolean().default(true) }));
     const { fakturaId, ny, send } = await bruk(c, async (db, org) => {
@@ -370,7 +371,8 @@ export function apiV1() {
       return { fakturaId: kn.id as string, ny: true, send: b.send };
     });
     const lagtIKo = ny || send ? await sendTilKunde(fakturaId, { send, oppgaveId: fakturaId }) : true;
-    return c.json({ faktura: await bruk(c, (db, org) => finn(db, org, fakturaId)), lagt_i_ko: lagtIKo }, ny ? 201 : 200);
+    const [faktura, kreditert] = await bruk(c, async (db, org) => [await finn(db, org, fakturaId), await finn(db, org, id(c))]);
+    return c.json({ faktura, kreditert, lagt_i_ko: lagtIKo }, ny ? 201 : 200);
   });
 
   // Betalinger og refusjoner som registreres i det andre systemet. Samme ekstern_ref er samme betaling.
