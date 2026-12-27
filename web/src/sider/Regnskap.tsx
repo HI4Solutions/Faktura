@@ -158,7 +158,7 @@ export function Regnskap() {
       <div className="topp">
         <h1>Regnskap</h1>
       </div>
-      {/* På PC står fanene i undermenyen (App.tsx), og her bare når den er skjult (meny-faner). */}
+      {/* På PC står fanene i sidemenyen (App.tsx), og her bare når de er foldet sammen der (meny-faner). */}
       <div className="faner tett meny-faner" role="tablist">
         {faner.map(([v, t]) => (
           <button
