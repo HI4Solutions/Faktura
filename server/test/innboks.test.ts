@@ -1,8 +1,10 @@
 // Innboksen for plattformen (innboks.ts): e-post til domenet kommer fra Resend (hendelsen
 // email.received), lagres, plattformadministratorene får push-varsel, og de leser den under
 // Plattform → Innboks. Resend er byttet ut med en etterligning (fetch), og jobbene i køen kjøres
-// av testen selv, så den ser hva som legges i køen og hva som skjer når Resend feiler.
+// av testen selv, så den ser hva som legges i køen og hva som skjer når Resend feiler. DMARC-rapportene
+// (dmarc.ts) leses når e-posten er hentet.
 import { createHmac } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { lagApi } from "../src/api.js";
 import { config } from "../src/config.js";
@@ -678,5 +680,109 @@ describe.skipIf(!process.env.DATABASE_URL)("innboksen for plattformen", () => {
     sendt.length = 0;
     expect((await post({ eposter: [] })).status).toBe(200);
     expect(sendt).toEqual([]);
+  });
+
+  // DMARC-rapportene (dmarc.ts): en rapport om dagen fra hver mottaker, som vedlegg (XML, gzip eller zip).
+  const dmarcXml = (id: string, poster: [string, number, string, string][]) => {
+    const til = Math.floor(Date.now() / 1000) - 3600;
+    const rader = poster
+      .map(
+        ([ip, antall, dkim, spf]) =>
+          `<record><row><source_ip>${ip}</source_ip><count>${antall}</count><policy_evaluated><disposition>none</disposition><dkim>${dkim}</dkim>` +
+          `<spf>${spf}</spf></policy_evaluated></row><identifiers><header_from>adminkonsoll.no</header_from></identifiers>` +
+          `<auth_results><dkim><domain>adminkonsoll.no</domain><result>${dkim}</result><selector>resend</selector></dkim></auth_results></record>`,
+      )
+      .join("");
+    return (
+      `<?xml version="1.0" encoding="UTF-8"?><feedback><report_metadata><org_name>eksempel-mottaker.test</org_name>` +
+      `<email>dmarc@eksempel-mottaker.test</email><report_id>${id}</report_id><date_range><begin>${til - 86399}</begin><end>${til}</end></date_range>` +
+      `</report_metadata><policy_published><domain>adminkonsoll.no</domain><p>none</p><pct>100</pct></policy_published>${rader}</feedback>`
+    );
+  };
+  const dmarcEpost = (nr: number, id: string, vedlegg: Buffer): Epost => {
+    resend.filer.set(`att_dmarc_${k}_${nr}`, vedlegg);
+    return {
+      from: "DMARC <dmarc@eksempel-mottaker.test>",
+      to: ["post@adminkonsoll.no"],
+      cc: null,
+      reply_to: null,
+      subject: `Report domain: adminkonsoll.no Submitter: eksempel-mottaker.test Report-ID: ${id}`,
+      text: "Vedlagt er DMARC-rapporten.",
+      html: null,
+      attachments: [
+        { id: `att_dmarc_${k}_${nr}`, filename: `eksempel-mottaker.test!adminkonsoll.no!${id}.xml.gz`, content_type: "application/gzip", size: vedlegg.length, content_disposition: "attachment", content_id: null },
+      ],
+    };
+  };
+  const motta = async (nr: number, e: Epost) => {
+    resend.eposter.set(`re_${k}_dmarc_${nr}`, e);
+    expect((await webhook(melding(`re_${k}_dmarc_${nr}`, e))).status).toBe(200);
+    await kjorKo();
+  };
+  const arkivert = async (emne: string) => (await kall("GET", "/api/admin/innboks?vis=arkiv", admin)).data.eposter.find((x: any) => x.emne === emne);
+
+  it("en DMARC-rapport der alt besto, arkiveres og regnes som lest, uten varsel", async () => {
+    const id = `${k}-alt-bestod`;
+    const e = dmarcEpost(1, id, gzipSync(dmarcXml(id, [["192.0.2.10", 3, "pass", "pass"]])));
+    await motta(1, e);
+    expect(tilAdmin()).toHaveLength(0);
+    expect(await finn(e.subject)).toBeUndefined();
+    expect(await arkivert(e.subject)).toMatchObject({ arkivert: true, lest: true, hentet: true });
+    const o = (await kall("GET", "/api/admin/dmarc", admin)).data;
+    expect(o.dager).toBe(30);
+    expect(o.siste.find((r: any) => r.rapport_id === id)).toMatchObject({ rapportor: "eksempel-mottaker.test", domene: "adminkonsoll.no", antall: 3, bestatt: 3 });
+    // Bare plattformadministratoren ser rapportene.
+    expect((await kall("GET", "/api/admin/dmarc", vanlig)).status).toBe(403);
+  });
+
+  it("en DMARC-rapport der noe ikke besto, blir liggende i innboksen med et eget varsel; den samme rapporten igjen arkiveres", async () => {
+    const id = `${k}-noe-feilet`;
+    const xml = Buffer.from(dmarcXml(id, [["192.0.2.10", 4, "pass", "fail"], ["203.0.113.5", 3, "fail", "fail"]]));
+    const e = dmarcEpost(2, id, xml);
+    await motta(2, e);
+    expect(tilAdmin().map((s) => s.innhold)).toEqual([
+      expect.objectContaining({
+        tittel: "DMARC: noe besto ikke",
+        tekst: expect.stringMatching(/^3 av 7 e-poster fra adminkonsoll\.no besto ikke DMARC hos eksempel-mottaker\.test \(\d\d\.\d\d\.\d{4}\)\.$/),
+        url: "/admin?fane=drift",
+      }),
+    ]);
+    expect(await finn(e.subject)).toMatchObject({ arkivert: false, lest: false, hentet: true });
+    const o = (await kall("GET", "/api/admin/dmarc?dager=7", admin)).data;
+    expect(o.dager).toBe(7);
+    expect(o.siste.find((r: any) => r.rapport_id === id)).toMatchObject({ antall: 7, bestatt: 4 });
+    expect(o.kilder.find((x: any) => x.ip === "203.0.113.5")).toMatchObject({ bestatt: 0, dkim: 0, spf: 0 });
+    expect(o.siste_feil).not.toBeNull();
+    // Varselet er et eget valg for plattformadministratoren.
+    expect((await kall("GET", "/api/push", admin)).data.typer.dmarc).toBe("DMARC-rapporter der noe ikke besto (Plattform → Drift → E-post)");
+    expect((await kall("GET", "/api/push", vanlig)).data.typer.dmarc).toBeUndefined();
+
+    // Mottakeren sender den samme rapporten igjen: den lagres ikke på nytt, ingen nytt varsel, og e-posten arkiveres.
+    sendt.length = 0;
+    const igjen = { ...dmarcEpost(3, id, xml), subject: `${e.subject} (igjen)` };
+    await motta(3, igjen);
+    expect(tilAdmin()).toHaveLength(0);
+    expect(await arkivert(igjen.subject)).toMatchObject({ arkivert: true, lest: true });
+    expect((await kall("GET", "/api/admin/dmarc?dager=7", admin)).data.siste.filter((r: any) => r.rapport_id === id)).toHaveLength(1);
+    expect(await finn(e.subject)).toMatchObject({ arkivert: false });
+  });
+
+  it("en DMARC-rapport som ikke kan leses (eller ikke kan hentes), er en vanlig e-post med det vanlige varselet", async () => {
+    const e = dmarcEpost(4, `${k}-ulesbar`, Buffer.from("ikke en rapport"));
+    await motta(4, e);
+    expect(tilAdmin().map((s) => s.innhold)).toEqual([expect.objectContaining({ tittel: "E-post fra DMARC", tekst: e.subject })]);
+    expect(await finn(e.subject)).toMatchObject({ arkivert: false, lest: false, hentet: true });
+
+    // Uten Resend kan rapporten ikke hentes: det vanlige varselet.
+    sendt.length = 0;
+    const uten = dmarcEpost(5, `${k}-uten-resend`, Buffer.from("x"));
+    (config as { resendNokkel?: string }).resendNokkel = "ikke-satt";
+    try {
+      await motta(5, uten);
+    } finally {
+      (config as { resendNokkel?: string }).resendNokkel = "re_test_innboks";
+    }
+    expect(tilAdmin().map((s) => s.innhold)).toEqual([expect.objectContaining({ tittel: "E-post fra DMARC", tekst: uten.subject })]);
+    expect(await finn(uten.subject)).toMatchObject({ arkivert: false, hentet: false });
   });
 });

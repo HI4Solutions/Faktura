@@ -13,11 +13,16 @@
 // sendes på samme måte, med egen tekst over e-posten og vedleggene som er valgt
 // (0143_innboks_videresend.sql).
 // Ingenting videresendes eller besvares automatisk (det kunne gitt en sløyfe).
+//
+// DMARC-rapportene fra mottakerne kommer hit også (rua=post@adminkonsoll.no). Workeren leser dem
+// (dmarc.ts): en rapport der alt besto, arkiveres uten varsel, og består noe ikke, får
+// plattformadministratorene et eget varsel. Kan rapporten ikke leses, er den en vanlig e-post.
 import { Hono, type Context } from "hono";
 import { Resend, type ErrorResponse } from "resend";
 import { z } from "zod";
 import { config } from "./config.js";
 import { en, somBetrodd, somSystem } from "./db.js";
+import { erDmarcEmne, lesDmarcEpost, type Fil } from "./dmarc.js";
 import { ApiFeil } from "./feil.js";
 import { sendVarsel } from "./push.js";
 import { epost, leggIKo, type EpostMelding } from "./tjenester.js";
@@ -113,18 +118,25 @@ export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Pr
   if (!e) return; // slettet i mellomtiden
 
   // Varselet går først (avsenderen og emnet har vi fra webhooken), så det ikke venter på Resend.
-  if (e.varsle && o.varsle?.length)
-    await sendVarsel({
-      hendelse: "innboks",
-      eposter: o.varsle,
-      tittel: `E-post fra ${avsendernavn(e.fra)}`,
-      tekst: e.emne || "(uten emne)",
-      url: `/admin?fane=innboks&epost=${o.id}`,
-      tag: `innboks-${o.id}`,
-    }).catch((f) => logg("WARNING", "Varselet om e-post til innboksen ble ikke sendt", { innboks_id: o.id, feil: (f as Error).message }));
+  // En DMARC-rapport varsles først når den er lest (dmarc.ts), og med dette varselet bare når den
+  // ikke kan leses.
+  const varsle = async () => {
+    if (e.varsle && o.varsle?.length)
+      await sendVarsel({
+        hendelse: "innboks",
+        eposter: o.varsle,
+        tittel: `E-post fra ${avsendernavn(e.fra)}`,
+        tekst: e.emne || "(uten emne)",
+        url: `/admin?fane=innboks&epost=${o.id}`,
+        tag: `innboks-${o.id}`,
+      }).catch((f) => logg("WARNING", "Varselet om e-post til innboksen ble ikke sendt", { innboks_id: o.id, feil: (f as Error).message }));
+  };
+  const dmarc = erDmarcEmne(e.emne);
+  if (!dmarc) await varsle();
 
   if (!config.resendNokkel || config.resendNokkel === "ikke-satt") {
     await lagreFeil(o.id, "Resend er ikke satt opp (resend-api-key i Secret Manager).");
+    if (dmarc) await varsle();
     return;
   }
   const resend = new Resend(config.resendNokkel);
@@ -134,6 +146,7 @@ export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Pr
     if (!varig) throw new Error(`Resend svarte ikke på hentingen av e-posten: ${error.message}`); // Cloud Tasks prøver igjen
     logg("WARNING", "E-posten til innboksen kunne ikke hentes", { innboks_id: o.id, feil: error.name });
     await lagreFeil(o.id, varig);
+    if (dmarc) await varsle();
     return;
   }
 
@@ -143,6 +156,7 @@ export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Pr
 
   // Vedleggene først: innholdet lagres sist, så en henting som feiler halvveis, prøves igjen.
   let totalt = 0;
+  const filer: Fil[] = []; // det som er lastet ned, for DMARC-rapporten
   for (const v of (data.attachments ?? []).slice(0, 50)) {
     // Bildene i selve e-posten står alt i html-en; uten html-en er de vanlige vedlegg.
     const innebygd = !!html && v.content_disposition === "inline" && !!v.content_id;
@@ -151,6 +165,7 @@ export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Pr
       innhold = await lastNedVedlegg(resend, e.resend_id, v.id);
       if (innhold && (innhold.length > MAKS_VEDLEGG || totalt + innhold.length > MAKS_VEDLEGG_TOTALT)) innhold = null;
       totalt += innhold?.length ?? 0;
+      if (innhold) filer.push({ filnavn: v.filename ?? null, type: v.content_type, innhold });
     }
     await somSystem((db) =>
       db.query("select faktura.lagre_innboks_vedlegg($1, $2, $3, $4, $5, $6, $7)", [
@@ -169,6 +184,7 @@ export async function hentInnboksEpost(o: { id: string; varsle?: string[] }): Pr
     db.query("select faktura.lagre_innboks_innhold($1, $2, $3, $4, $5, null)", [o.id, tekst, html, liste(data.cc), liste(data.reply_to)]),
   );
   logg("INFO", "E-posten til innboksen er hentet", { innboks_id: o.id, vedlegg: data.attachments?.length ?? 0 });
+  if (dmarc && !(await lesDmarcEpost(o.id, filer, o.varsle))) await varsle();
 }
 
 // Vedlegget fra Resend: en adresse som gjelder en kort stund, og så innholdet derfra. null: Resend

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   createUserWithEmailAndPassword,
   getMultiFactorResolver,
@@ -13,7 +14,7 @@ import { fullforRegistrering } from "../epostbekreftelse";
 import { Feil, Laster } from "../felles";
 import { Blankett, Delband, EnkelBlankett, Kvittering } from "../blankett";
 import { useKonto } from "../konto";
-import { api } from "../api";
+import { api, hent } from "../api";
 import { ModulValg, iLista, modulnavn, opplisting, useModuler } from "../moduler";
 import { lastNedOpplysningene } from "../mineOpplysninger";
 import { KONTO_SLETTET, SlettKontoDialog } from "../slettKonto";
@@ -59,8 +60,12 @@ export function Innlogging() {
     return null;
   });
   const [opptatt, settOpptatt] = useState(false);
+  // Fra lenken i en invitasjon (/invitasjon/<token>): organisasjonen godkjenner kontoen, så den nye
+  // brukeren velger ikke person eller organisasjon og ikke moduler (0146_invitasjon_godkjenner.sql).
+  // Invitasjonen tas imot når adressen er bekreftet: her, eller på venteskjermen.
+  const invitert = useLocation().pathname.startsWith("/invitasjon/");
   // Modulene den nye brukeren trenger (Faktura, Personal, ...); de kommer med i forespørselen.
-  const moduler = useModuler(modus === "ny");
+  const moduler = useModuler(modus === "ny" && !invitert);
   const [valgte, settValgte] = useState<string[]>([]);
   // Person (uten organisasjonsnummer, bare Faktura) eller organisasjon (med nummeret, som slås opp
   // i Enhetsregisteret). Navnet er alltid brukerens eget.
@@ -120,21 +125,23 @@ export function Innlogging() {
       } else if (modus === "inn") {
         await signInWithEmailAndPassword(auth, epost, passord);
       } else if (modus === "ny") {
-        if (!som) throw new Error("Velg om du registrerer deg som person eller organisasjon.");
-        const nrFeil = som === "organisasjon" ? oppslagFeil(oppslag) : null;
+        if (!invitert && !som) throw new Error("Velg om du registrerer deg som person eller organisasjon.");
+        const nrFeil = !invitert && som === "organisasjon" ? oppslagFeil(oppslag) : null;
         if (nrFeil) throw new Error(nrFeil);
         if (navn.trim().length < 2) throw new Error("Skriv inn fullt navn.");
         if (passord.length < 8) throw Object.assign(new Error(), { code: "auth/weak-password" });
-        if (som === "organisasjon" && moduler?.length && !valgte.length) throw new Error("Velg hva du trenger (minst én modul).");
+        if (!invitert && som === "organisasjon" && moduler?.length && !valgte.length) throw new Error("Velg hva du trenger (minst én modul).");
         const { user } = await createUserWithEmailAndPassword(auth, epost, passord);
         // Navnet, modulene og valget (med organisasjonsnummeret) lagres med en gang (forespørselen
         // går når e-postadressen er bekreftet; feiler det, spør venteskjermen etter dem i stedet),
         // og lenken som bekrefter adressen sendes fra Admin Konsoll. Skjermen som kommer nå
-        // (BekreftEpost), viser hvordan det gikk.
-        fullforRegistrering(user, navn.trim(), som === "person" ? PERSON_MODULER : valgte, {
-          registrert_som: som,
-          orgnr: som === "organisasjon" ? oppslag.nr : null,
-        });
+        // (BekreftEpost), viser hvordan det gikk. Den som er invitert, lagrer bare navnet.
+        if (invitert) fullforRegistrering(user, navn.trim(), []);
+        else
+          fullforRegistrering(user, navn.trim(), som === "person" ? PERSON_MODULER : valgte, {
+            registrert_som: som!,
+            orgnr: som === "organisasjon" ? oppslag.nr : null,
+          });
       } else {
         await sendPasswordResetEmail(auth, epost, { url: appAdresse() });
         settInfo("Hvis adressen har en konto, har vi sendt en lenke for å lage nytt passord.");
@@ -163,15 +170,30 @@ export function Innlogging() {
   const tekster = resolver
     ? { tittel: "Bekreft innloggingen", band: "Totrinnsinnlogging", stor: "Én kode til.", intro: "Skriv inn koden fra autentiseringsappen din." }
     : modus === "ny"
-      ? {
-          tittel: "Opprett konto",
-          band: "Godkjennes før første innlogging",
-          stor: "Kom i gang.",
-          intro: "Registrer deg som person eller organisasjon, og bekreft e-postadressen. Vi godkjenner nye kontoer før første innlogging.",
-        }
+      ? invitert
+        ? {
+            tittel: "Opprett konto",
+            band: "Invitert av en organisasjon",
+            stor: "Du er invitert.",
+            intro:
+              "Opprett kontoen med e-postadressen invitasjonen ble sendt til, og bekreft adressen. Så tar du imot invitasjonen og kommer rett inn: organisasjonen har godkjent deg.",
+          }
+        : {
+            tittel: "Opprett konto",
+            band: "Godkjennes før første innlogging",
+            stor: "Kom i gang.",
+            intro: "Registrer deg som person eller organisasjon, og bekreft e-postadressen. Vi godkjenner nye kontoer før første innlogging.",
+          }
       : modus === "glemt"
         ? { tittel: "Glemt passord", band: "Lenke på e-post", stor: "Nytt passord.", intro: "Skriv inn e-postadressen din, så sender vi en lenke for å lage nytt passord." }
-        : { tittel: "Logg inn", band: "Passord eller passkey", stor: "Velkommen tilbake.", intro: "Logg inn for å fortsette i Admin Konsoll." };
+        : invitert
+          ? {
+              tittel: "Logg inn",
+              band: "Invitert av en organisasjon",
+              stor: "Du er invitert.",
+              intro: "Logg inn for å ta imot invitasjonen. Har du ikke konto, trykker du «Opprett konto» og bruker e-postadressen invitasjonen ble sendt til.",
+            }
+          : { tittel: "Logg inn", band: "Passord eller passkey", stor: "Velkommen tilbake.", intro: "Logg inn for å fortsette i Admin Konsoll." };
   const knapp = resolver ? "Bekreft" : modus === "ny" ? "Opprett konto" : modus === "glemt" ? "Send lenke" : "Logg inn";
 
   return (
@@ -206,7 +228,7 @@ export function Innlogging() {
             </label>
           ) : (
             <>
-              {modus === "ny" && (
+              {modus === "ny" && !invitert && (
                 <RegistreringValg
                   som={som}
                   endre={(s) => {
@@ -220,7 +242,7 @@ export function Innlogging() {
                   }
                 />
               )}
-              {modus === "ny" && som === "organisasjon" && (
+              {modus === "ny" && !invitert && som === "organisasjon" && (
                 <OrgnrFelt
                   orgnr={orgnr}
                   endre={(v) => {
@@ -260,7 +282,7 @@ export function Innlogging() {
                   />
                 </label>
               )}
-              {modus === "ny" && som === "organisasjon" && !!moduler?.length && (
+              {modus === "ny" && !invitert && som === "organisasjon" && !!moduler?.length && (
                 <ModulValg
                   moduler={moduler}
                   valgt={valgte}
@@ -336,7 +358,7 @@ export function Innlogging() {
                 </div>
                 <div>
                   <span className="lbl">Steg 3</span>
-                  <span className="v">Vi godkjenner kontoen</span>
+                  <span className="v">{invitert ? "Ta imot invitasjonen" : "Vi godkjenner kontoen"}</span>
                 </div>
               </>
             ) : (
@@ -371,12 +393,20 @@ export function Innlogging() {
   );
 }
 
+// En invitasjon til adressen som venter (GET /invitasjoner, 0146_invitasjon_godkjenner.sql).
+type MinInvitasjon = { id: string; org: string; rolle: string; tilgangsrolle: string | null; invitert_av: string; utloper: string };
+const ROLLER: Record<string, string> = { eier: "Eier", admin: "Administrator", fakturerer: "Fakturerer", regnskap: "Regnskap", les: "Les", ansatt: "Ansatt" };
+const rolletekst = (i: MinInvitasjon) => (i.rolle === "tilpasset" ? (i.tilgangsrolle ?? "Egen rolle") : (ROLLER[i.rolle] ?? i.rolle));
+const gyldigTil = (iso: string) => new Intl.DateTimeFormat("nb-NO", { timeZone: "Europe/Oslo", day: "numeric", month: "long" }).format(new Date(iso));
+
 // En ny konto som venter på godkjenning fra Admin Konsoll (eller er avvist). Har brukeren ikke valgt
 // moduler ennå (f.eks. når kontoen ble laget på en annen enhet), velges de her, sammen med om
 // brukeren registrerer seg som person eller organisasjon, og først da går forespørselen. Valget og
-// modulene kan endres til kontoen er godkjent.
+// modulene kan endres til kontoen er godkjent. Er brukeren invitert av en organisasjon, står
+// invitasjonen her i stedet: invitasjonen er godkjenningen, så brukeren tar imot og kommer inn.
 export function VenterPaaGodkjenning() {
-  const { meg, oppdater, loggUt } = useKonto();
+  const { meg, oppdater, loggUt, velgOrg } = useKonto();
+  const nav = useNavigate();
   const [melding, settMelding] = useState<string | null>(null);
   const [feil, settFeil] = useState<string | null>(null);
   const [opptatt, settOpptatt] = useState(false);
@@ -388,7 +418,19 @@ export function VenterPaaGodkjenning() {
   const [som, settSom] = useState<RegistrertSom | null>(meg?.bruker.registrert_som ?? null);
   const [orgnr, settOrgnr] = useState(meg?.bruker.oppgitt_orgnr ?? "");
   const [slett, settSlett] = useState(false);
-  const velger = !avvist && !!moduler?.length && (!mine.length || endrer);
+  // Invitasjonene til adressen (ingen for en avvist konto). Svarer ikke API-et, vises skjermen uten.
+  const [invitasjoner, settInvitasjoner] = useState<MinInvitasjon[] | null>(avvist ? [] : null);
+  async function hentInvitasjoner() {
+    if (avvist) return [];
+    const l = await hent<MinInvitasjon[]>("/invitasjoner").catch(() => null);
+    settInvitasjoner((f) => l ?? f ?? []);
+    return l ?? [];
+  }
+  useEffect(() => {
+    void hentInvitasjoner();
+  }, []);
+  const invitert = !!invitasjoner?.length;
+  const velger = !avvist && !invitert && !!moduler?.length && (!mine.length || endrer);
   const oppslag = useEnhetsoppslag(orgnr, velger && som === "organisasjon");
   // Skjemaet starter med det som er lagret.
   const tilbakestill = () => {
@@ -401,10 +443,26 @@ export function VenterPaaGodkjenning() {
     settOpptatt(true);
     settMelding(null);
     try {
-      await oppdater();
-      settMelding("Kontoen venter fortsatt på godkjenning.");
+      const [, l] = await Promise.all([oppdater(), hentInvitasjoner()]);
+      if (!l.length) settMelding("Kontoen venter fortsatt på godkjenning.");
     } catch (e) {
       settMelding((e as Error).message);
+    } finally {
+      settOpptatt(false);
+    }
+  }
+  // Ta imot invitasjonen: kontoen er godkjent, og brukeren er inne i organisasjonen.
+  async function taImot(id: string) {
+    settOpptatt(true);
+    settMelding(null);
+    try {
+      const r = await api<{ org_id: string }>("POST", "/invitasjoner/aksepter", { id });
+      velgOrg(r.org_id);
+      await oppdater();
+      nav("/");
+    } catch (e) {
+      settMelding((e as Error).message);
+      void hentInvitasjoner();
     } finally {
       settOpptatt(false);
     }
@@ -446,8 +504,8 @@ export function VenterPaaGodkjenning() {
   const fornavn = meg?.bruker.navn?.split(" ")[0];
   const registrert = meg ? registreringTekst(meg.bruker) : null;
   const baOm = mine.length ? opplisting(modulnavn(moduler, mine)) : null;
-  // Uten valgte moduler avhenger skjermen av modulene; vent på dem.
-  if (!avvist && !mine.length && moduler === null)
+  // Skjermen avhenger av invitasjonene, og uten valgte moduler av modulene; vent på dem.
+  if (!avvist && (invitasjoner === null || (!invitert && !mine.length && moduler === null)))
     return (
       <div className="sentrert">
         <Laster />
@@ -457,8 +515,10 @@ export function VenterPaaGodkjenning() {
     <EnkelBlankett
       navn="Ny konto"
       nr="DEL 3"
-      tittel={avvist ? "Kontoen er ikke godkjent" : velger && !mine.length ? "Fullfør registreringen" : "Kontoen venter på godkjenning"}
-      tekst={avvist ? undefined : "Godkjennes av Admin Konsoll"}
+      tittel={
+        avvist ? "Kontoen er ikke godkjent" : invitert ? "Du er invitert" : velger && !mine.length ? "Fullfør registreringen" : "Kontoen venter på godkjenning"
+      }
+      tekst={avvist ? undefined : invitert ? "Godkjennes av organisasjonen" : "Godkjennes av Admin Konsoll"}
     >
       {avvist ? (
         <>
@@ -466,13 +526,41 @@ export function VenterPaaGodkjenning() {
           {meg?.bruker.avvist_grunn && <p className="dempet">Begrunnelse: {meg.bruker.avvist_grunn}</p>}
           <p className="dempet">Ta kontakt med Admin Konsoll hvis du mener dette er feil.</p>
         </>
+      ) : invitert ? (
+        <>
+          <p>
+            Takk, {fornavn}! E-postadressen er bekreftet, og {invitasjoner!.length === 1 ? <strong>{invitasjoner![0]!.org}</strong> : "disse organisasjonene"}{" "}
+            har invitert deg. Tar du imot, kommer du inn med en gang: organisasjonen godkjenner kontoen, så du trenger ikke vente på Admin Konsoll.
+          </p>
+          <ul className="invitasjoner">
+            {invitasjoner!.map((i) => (
+              <li key={i.id}>
+                <span className="org">
+                  <strong>{i.org}</strong>
+                  <span>
+                    Rolle: {rolletekst(i)} · invitert av {i.invitert_av} · gjelder til {gyldigTil(i.utloper)}
+                  </span>
+                </span>
+                <button type="button" disabled={opptatt} onClick={() => taImot(i.id)}>
+                  Ta imot
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : velger ? (
         <form onSubmit={lagre}>
           {!mine.length && (
-            <p>
-              Takk, {fornavn}! E-postadressen er bekreftet. Velg om du registrerer deg som person eller organisasjon, så sendes kontoen til Admin Konsoll for
-              godkjenning.
-            </p>
+            <>
+              <p>
+                Takk, {fornavn}! E-postadressen er bekreftet. Velg om du registrerer deg som person eller organisasjon, så sendes kontoen til Admin Konsoll for
+                godkjenning.
+              </p>
+              <p className="dempet">
+                Er du invitert av en organisasjon, trenger du ikke dette. Ser du ikke invitasjonen her, gjelder den en annen e-postadresse enn{" "}
+                {meg?.bruker.epost}: be den som inviterte deg, om å sende en ny.
+              </p>
+            </>
           )}
           <RegistreringValg
             som={som}
@@ -559,13 +647,16 @@ export function VenterPaaGodkjenning() {
           {meg?.bruker.registrert_som === "organisasjon" && meg.bruker.oppgitt_orgnr && (
             <p className="dempet">Organisasjonen legges inn for deg når kontoen er godkjent, så du slipper å skrive inn organisasjonsnummeret på nytt.</p>
           )}
-          <p className="dempet">Er du invitert av en organisasjon, åpner du lenken i invitasjonen, så kommer du inn med en gang.</p>
+          <p className="dempet">
+            Er du invitert av en organisasjon, kommer invitasjonen hit når du trykker «Sjekk på nytt» (den må være sendt til {meg?.bruker.epost}). Da kommer du
+            inn med en gang.
+          </p>
         </>
       )}
       {melding && <div className="melding info">{melding}</div>}
       {!velger && (
         <div className="knapper">
-          {!avvist && (
+          {!avvist && !invitert && (
             <button className="primar" disabled={opptatt} onClick={sjekk}>
               Sjekk på nytt
             </button>

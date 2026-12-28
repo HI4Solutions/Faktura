@@ -34,6 +34,7 @@ import { varsleTrekktabeller } from "./trekktabeller.js";
 import { sendEpostbekreftelse } from "./epostbekreftelse.js";
 import { slettUtloptMateriale } from "./oppbevaring.js";
 import { hentInnboksEpost, slettGammelInnboks } from "./innboks.js";
+import { slettGamleDmarcRapporter } from "./dmarc.js";
 import { fortsettPublisering, oppdaterPubliseringsstatus, startPublisering } from "./publisering.js";
 
 // Workeren nås bare av Cloud Scheduler, Cloud Tasks og Pub/Sub. Cloud Run sjekker
@@ -320,6 +321,13 @@ export async function gjenta() {
     await slettGammelInnboks();
   } catch (e) {
     logg("ERROR", "Opprydding i innboksen feilet", { feil: (e as Error).message });
+  }
+
+  // DMARC-rapportene for perioder som sluttet for mer enn 12 måneder siden (dmarc.ts).
+  try {
+    await slettGamleDmarcRapporter();
+  } catch (e) {
+    logg("ERROR", "Opprydding i DMARC-rapportene feilet", { feil: (e as Error).message });
   }
 
   // EHF: hvilke kunder som kan motta EHF, endres sjelden, men kan endres når som helst.

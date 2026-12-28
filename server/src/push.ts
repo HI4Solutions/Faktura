@@ -38,6 +38,7 @@ export type Varseltype = keyof typeof VARSELTYPER;
 // Varsler bare plattformadministratorene (ADMIN_EPOSTER) får, og kan slå av.
 export const ADMINVARSLER = {
   innboks: "E-post til plattformens innboks (Plattform → Innboks)",
+  dmarc: "DMARC-rapporter der noe ikke besto (Plattform → Drift → E-post)",
 } as const;
 export type Adminvarsel = keyof typeof ADMINVARSLER;
 const plattformadmin = (b: { epost: string; epostBekreftet: boolean }) => b.epostBekreftet && config.adminEposter.includes(b.epost.toLowerCase());

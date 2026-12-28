@@ -53,6 +53,19 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   avslaget). Den som tar imot en invitasjon fra en organisasjon (sendt til e-postadressen
   sin), godkjennes da; organisasjonen går god for den. Plattformadministratorene og de som
   hadde konto fra før, er godkjent (`0043_kontogodkjenning.sql`)
+- Invitasjonen er godkjenningen (`0146_invitasjon_godkjenner.sql`): en eier eller administrator
+  som inviterer noen til organisasjonen (Innstillinger → Brukere, eller en ansatt fra Personal),
+  godkjenner kontoen. Så lenge en invitasjon til e-postadressen venter (ikke tatt imot, ikke
+  utløpt), får plattformadministratorene ingen e-post om kontoen (`meld_konto`), og den står ikke
+  blant kontoene som venter (`admin_kontoer_venter`). Den som lager kontoen fra lenken i
+  invitasjonen, skriver bare navnet, e-postadressen og passordet (ikke person eller organisasjon og
+  ikke moduler). Når adressen er bekreftet, ser den inviterte invitasjonene sine på venteskjermen
+  (`GET /api/invitasjoner`, `mine_invitasjoner`, bare med bekreftet adresse) og tar imot én med
+  «Ta imot» (`POST /api/invitasjoner/aksepter` med `id`, `aksepter_min_invitasjon`), uten lenken,
+  som ofte blir borte når adressen bekreftes i en ny fane. Å ta imot en invitasjon man alt har tatt
+  imot (to ganger, eller i to faner), gir organisasjonen tilbake i stedet for en feil, så lenge man
+  er med i den. Utløper invitasjonen før den er tatt imot, er kontoen som andre nye kontoer: den
+  meldes og venter på plattformadministratoren
 - `brukere.godkjent_orgnr`: én godkjenning (`0128_en_godkjenning.sql`). Når
   plattformadministratoren godkjenner en konto som er registrert som organisasjon
   (`registrert_som`, `oppgitt_orgnr`), går den god for organisasjonen også: nummeret lagres her,
@@ -1609,6 +1622,14 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   plattformadministratorene krever en betrodd forespørsel (`0132_innboks.sql`,
   `0140_innboks_arkiv_svar.sql`, `0142_innboks_flere.sql`, `0143_innboks_videresend.sql`,
   `server/src/innboks.ts`, [domene.md](domene.md))
+- `dmarc_rapporter`: DMARC-rapportene fra mottakerne (Gmail, Outlook og andre), som kommer til
+  innboksen. Workeren kjenner dem igjen på emnet, leser vedlegget (XML, zip eller gzip, med grenser
+  for størrelsen og uten DOCTYPE og ENTITY) og lagrer rapporten én gang per rapportør og id. Der alt
+  besto, arkiveres e-posten uten varsel; består noe ikke, blir den liggende i innboksen, og
+  plattformadministratorene får varselet «DMARC: noe besto ikke». Resultatet vises under Plattform →
+  Drift → E-post. Slettes 12 måneder etter perioden rapporten gjelder. Bare funksjonene når tabellen,
+  og visningen krever en betrodd forespørsel (`0147_dmarc_rapporter.sql`, `server/src/dmarc.ts`,
+  [domene.md](domene.md), «DMARC-rapportene»)
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

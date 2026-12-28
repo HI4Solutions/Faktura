@@ -224,7 +224,11 @@ select set_config('app.bruker_id', :'u2', false);
 select test.feiler(format($$select faktura.aksepter_invitasjon(%L)$$, :'token'), 'FA403');
 select set_config('app.bruker_id', :'u3', false);
 select test.er(faktura.aksepter_invitasjon(:'token'), :'org1'::uuid, 'invitasjon akseptert');
+-- Tatt imot igjen av den samme: organisasjonen, og ingenting endres (0146_invitasjon_godkjenner.sql).
+select test.er(faktura.aksepter_invitasjon(:'token'), :'org1'::uuid, 'tatt imot igjen');
+select set_config('app.bruker_id', :'u2', false);
 select test.feiler(format($$select faktura.aksepter_invitasjon(%L)$$, :'token'), 'FA404');
+select set_config('app.bruker_id', :'u3', false);
 select test.er(faktura.rolle(:'org1'), 'fakturerer', 'ny rolle');
 select test.feiler(format($$select faktura.endre_rolle(%L, %L, 'eier')$$, :'org1', :'u3'), 'FA403');
 select set_config('app.bruker_id', :'u1', false);

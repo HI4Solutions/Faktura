@@ -9,6 +9,10 @@
 // legge inn nummeret på nytt; administratoren kan velge det bort. Til da slipper API-et bare
 // gjennom /meg (status, navn, moduler og lenken som bekrefter e-postadressen,
 // epostbekreftelse.ts) og invitasjoner (en invitasjon fra en organisasjon godkjenner kontoen).
+// Invitasjonen er godkjenningen (0146_invitasjon_godkjenner.sql): så lenge en invitasjon til
+// adressen venter, får plattformadministratorene ingen e-post om kontoen, og den står ikke blant
+// dem som venter. Den inviterte ser invitasjonene sine (GET /api/invitasjoner) og tar imot én,
+// med lenken eller uten.
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { adminVarselEposter, config } from "./config.js";
@@ -78,6 +82,8 @@ const APNE: [string, string][] = [
   ["GET", "/api/meg"],
   ["PATCH", "/api/meg"],
   ["POST", "/api/meg/bekreftelse"],
+  // Invitasjonene til adressen, og å ta imot en: invitasjonen godkjenner kontoen.
+  ["GET", "/api/invitasjoner"],
   ["POST", "/api/invitasjoner/aksepter"],
   // Også en konto som venter eller er avvist, kan slettes, og opplysningene om den lastes ned.
   ["DELETE", "/api/meg"],
@@ -104,7 +110,7 @@ export function registreringTekst(r: Registrering): string | null {
 
 // Når kontoen venter, e-postadressen er bekreftet, navnet skrevet inn og modulene valgt: e-post
 // til plattformadministratorene (én gang), med det kontoen er registrert som og modulene brukeren
-// ber om.
+// ber om. Ikke mens en invitasjon til adressen venter (meld_konto): organisasjonen godkjenner den.
 export async function meldNyKonto(c: Context) {
   const b = c.get("bruker");
   if (b.status !== "venter" || !b.epostBekreftet || !adminVarselEposter().length) return;

@@ -76,8 +76,9 @@ dialogen det.
 
 - Lederen ber om det i ansattkortet («Be om opplysninger», eller «Be … fylle ut selv» i
   Mangler-boksen), eller velger «Den ansatte fyller ut selv» i «Ny ansatt». Har den ansatte ikke
-  innlogging, får den invitasjonen med beskjed om å fylle ut. Har den innlogging, får den e-post
-  og varsel. `ansatte.utfylling_bedt` sier når det ble bedt om.
+  innlogging, får den invitasjonen med beskjed om å fylle ut. Kontoen den lager, er godkjent med
+  invitasjonen; den venter ikke på plattformadministratoren (`0146_invitasjon_godkjenner.sql`).
+  Har den innlogging, får den e-post og varsel. `ansatte.utfylling_bedt` sier når det ble bedt om.
 - Den ansatte ser oppgaven på oversikten, og skjemaet under Min side («Mine opplysninger»):
   navn, telefon, adresse, fødselsnummer (eller fødselsdato), kontonummer og nærmeste pårørende.
   Bare det som er nytt eller endret, sendes.

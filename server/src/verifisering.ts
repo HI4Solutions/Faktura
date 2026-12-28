@@ -31,6 +31,7 @@ import type { PersonalGrunnlag } from "./aiPersonal.js";
 import { taleForesporsel, talefra, type Tale } from "./aiTale.js";
 import { testEhf } from "./peppol.js";
 import { sjekkEpostdomener } from "./epostDns.js";
+import { dmarcOversikt, type DmarcSummer } from "./dmarc.js";
 
 let hentEnhet = ekteHentEnhet;
 let hentRoller = ekteHentRoller;
@@ -350,6 +351,14 @@ export function adminRuter() {
   // E-post fra domenet: DKIM-nøkkelen og DMARC-oppføringen for avsenderadressen og
   // reserveadressen, slått opp i DNS (epostDns.ts).
   r.get("/epost-dns", async (c) => c.json(await sjekkEpostdomener([config.epostAvsender, config.epostAvsenderReserve])));
+
+  // DMARC-rapportene fra mottakerne for de siste dagene (dmarc.ts): summene per domene, avsenderne
+  // (IP-adressene) med dem der noe ikke besto, først, og de siste rapportene.
+  r.get("/dmarc", async (c) => {
+    const dager = z.coerce.number().int().min(1).max(400).catch(30).parse(c.req.query("dager"));
+    const summer = await somBetrodd(c.get("bruker").id, async (db) => (await en<{ r: DmarcSummer }>(db, "select faktura.admin_dmarc($1) as r", [dager]))!.r);
+    return c.json(dmarcOversikt(summer));
+  });
 
   r.get("/organisasjoner", async (c) => c.json(await somBetrodd(c.get("bruker").id, (db) => alle(db, "select * from faktura.admin_organisasjoner()"))));
 

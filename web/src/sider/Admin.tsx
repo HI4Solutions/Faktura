@@ -1729,6 +1729,165 @@ function EpostDomene() {
   );
 }
 
+// DMARC-rapportene fra mottakerne (server/src/dmarc.ts): om e-posten fra domenet besto DMARC hos Gmail,
+// Outlook og de andre, og avsenderne (IP-adressene) der noe ikke besto. Rapportene kommer til
+// innboksen; de der alt besto, arkiveres uten varsel. Når alt har bestått lenge nok med p=none, foreslås
+// det å stramme inn regelen (docs/domene.md, «DMARC-rapportene»).
+type DmarcOversikt = {
+  dager: number;
+  rapporter: number;
+  antall: number;
+  bestatt: number;
+  rapportorer: string[];
+  siste_feil: string | null;
+  domener: {
+    domene: string;
+    regel: Record<string, string | number>;
+    rapporter: number;
+    antall: number;
+    bestatt: number;
+    fra: string;
+    til: string;
+    dager_med_rapporter: number;
+    kan_strammes: boolean;
+  }[];
+  kilder: { ip: string; antall: number; bestatt: number; dkim: number; spf: number; rapportorer: string[]; avsendere: string[]; siste: string }[];
+  siste: { id: string; epost_id: string | null; rapportor: string; domene: string; fra: string; til: string; antall: number; bestatt: number }[];
+};
+const heltall = (n: number) => new Intl.NumberFormat("nb-NO").format(n);
+// Rapportene gjelder døgn i UTC (00:00–23:59:59), så datoen er den i UTC.
+const utcDato = (iso: string) => dato(new Date(Date.parse(iso)).toISOString());
+const dmarcPerioder: [number, string][] = [
+  [7, "Siste 7 dager"],
+  [30, "Siste 30 dager"],
+  [90, "Siste 90 dager"],
+  [365, "Siste 12 måneder"],
+];
+const besto = (antall: number, bestatt: number) =>
+  bestatt === antall ? `${heltall(antall)} besto` : `${heltall(antall - bestatt)} av ${heltall(antall)} besto ikke`;
+
+function DmarcRapporter() {
+  const [dager, settDager] = useState(30);
+  const { data, feil } = useData(() => hent<DmarcOversikt>(`/admin/dmarc?dager=${dager}`), [dager]);
+  const periode = dmarcPerioder.find(([d]) => d === dager)?.[1].toLowerCase() ?? `siste ${dager} dager`;
+  const feilende = data?.kilder.filter((k) => k.bestatt < k.antall) ?? [];
+  return (
+    <div className="dmarc">
+      <div className="dmarc-topp">
+        <p className="liten" style={{ margin: 0 }}>
+          <strong>DMARC-rapportene</strong> <span className="dempet">fra mottakerne</span>
+        </p>
+        <select className="liten" aria-label="Perioden for DMARC-rapportene" value={dager} onChange={(e) => settDager(Number(e.target.value))}>
+          {dmarcPerioder.map(([d, t]) => (
+            <option key={d} value={d}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+      {feil ? (
+        <Feil melding={feil} />
+      ) : !data ? (
+        <p className="dempet liten">Henter rapportene …</p>
+      ) : data.rapporter === 0 ? (
+        <p className="dempet liten">
+          Ingen rapporter {periode}. Mottakerne (Gmail, Outlook og andre) sender en rapport om dagen til adressen i <code>rua</code> i
+          DMARC-oppføringen, og den kommer til Innboks. Det tar et døgn eller to før de første kommer.
+        </p>
+      ) : (
+        <>
+          <p className={`liten ${data.bestatt === data.antall ? "ok-tekst" : "fare-tekst"}`}>
+            {data.bestatt === data.antall
+              ? `✓ Alle ${heltall(data.antall)} e-postene besto DMARC`
+              : `✗ ${heltall(data.antall - data.bestatt)} av ${heltall(data.antall)} e-poster besto ikke DMARC`}{" "}
+            <span className="dempet">
+              ({heltall(data.rapporter)} {data.rapporter === 1 ? "rapport" : "rapporter"} fra {data.rapportorer.join(", ")})
+            </span>
+          </p>
+          {data.domener.map((d) => (
+            <Fragment key={d.domene}>
+              {data.domener.length > 1 && (
+                <p className={`liten ${d.bestatt === d.antall ? "ok-tekst" : "fare-tekst"}`}>
+                  {d.bestatt === d.antall ? "✓" : "✗"} {d.domene}: {besto(d.antall, d.bestatt)}{" "}
+                  <span className="dempet">(p={String(d.regel.p ?? "?")})</span>
+                </p>
+              )}
+              {d.kan_strammes && (
+                <div className="melding info liten">
+                  Alt fra {d.domene} har bestått DMARC i rapportene for {d.dager_med_rapporter} døgn, så regelen kan strammes inn: endre{" "}
+                  <code>p=none</code> til <code>p=quarantine</code>
+                  {d.regel.sp === "none" && (
+                    <>
+                      {" "}
+                      (og <code>sp=none</code> til <code>sp=quarantine</code>)
+                    </>
+                  )}{" "}
+                  i TXT-oppføringen <code>_dmarc</code> hos domeneleverandøren. Da havner e-post som bare utgir seg for å komme fra domenet, i
+                  søppelposten. Se docs/domene.md.
+                </div>
+              )}
+            </Fragment>
+          ))}
+          {feilende.length > 0 && (
+            <>
+              <ul className="admin-rader liten">
+                {feilende.map((k) => (
+                  <li key={k.ip}>
+                    <span>
+                      <code className="kan-velges">{k.ip}</code>{" "}
+                      <span className="dempet">
+                        · {k.avsendere.join(", ") || "ukjent avsender"} · DKIM {heltall(k.dkim)}, SPF {heltall(k.spf)} · {k.rapportorer.join(", ")}
+                      </span>
+                    </span>
+                    <span className="merker">
+                      <span className="merke merke-fare">{besto(k.antall, k.bestatt)}</span>
+                      <span className="dempet liten">{siden(k.siste)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="melding advarsel liten">
+                En adresse dere ikke kjenner, er trolig noen som utgir seg for å sende fra domenet, og det er det DMARC stopper når regelen strammes
+                inn. Er det en tjeneste dere bruker (et nyhetsbrev eller en e-postkonto hos domeneleverandøren), må den få DKIM eller SPF for
+                domenet først. E-post som er videresendt, kan også feile her. Se docs/domene.md.
+              </div>
+            </>
+          )}
+          <details className="dmarc-mer liten">
+            <summary>Avsenderne ({data.kilder.length})</summary>
+            <ul className="admin-rader">
+              {data.kilder.map((k) => (
+                <li key={k.ip}>
+                  <span>
+                    <code className="kan-velges">{k.ip}</code> <span className="dempet">· DKIM {heltall(k.dkim)}, SPF {heltall(k.spf)}</span>
+                  </span>
+                  <span className={`merke ${k.bestatt === k.antall ? "merke-ok" : "merke-fare"}`}>{besto(k.antall, k.bestatt)}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <details className="dmarc-mer liten">
+            <summary>De siste rapportene</summary>
+            <ul className="admin-rader">
+              {data.siste.slice(0, 10).map((r) => (
+                <li key={r.id}>
+                  <span>
+                    {r.rapportor} <span className="dempet">· {utcDato(r.til)}{data.domener.length > 1 ? ` · ${r.domene}` : ""}</span>
+                  </span>
+                  <span className="merker">
+                    <span className={`merke ${r.bestatt === r.antall ? "merke-ok" : "merke-fare"}`}>{besto(r.antall, r.bestatt)}</span>
+                    {r.epost_id && <Link to={`/admin?fane=innboks&epost=${r.epost_id}`}>E-posten</Link>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Drift({ apne }: { apne: (id: string) => void }) {
   const { data: d, feil, last, laster } = useData(() => hent<any>("/admin/drift"), []);
   if (feil) return <Feil melding={feil} />;
@@ -1776,6 +1935,7 @@ function Drift({ apne }: { apne: (id: string) => void }) {
           <h2>E-post</h2>
           <Tellinger tall={d.epost} navn={epostStatus} />
           <EpostDomene />
+          <DmarcRapporter />
           {d.epost_problemer.length > 0 && (
             <ul className="admin-rader">
               {d.epost_problemer.map((p: any, i: number) => (
