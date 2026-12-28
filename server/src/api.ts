@@ -16,6 +16,9 @@ import { passkeyInnlogging, passkeyRuter } from "./passkey.js";
 import { adminRuter, erPlattformadmin, slaOppEnhet, verifiseringRuter } from "./verifisering.js";
 import { nokkelRuter } from "./apiNokler.js";
 import { apiV1 } from "./apiV1.js";
+import { skrivLinjer } from "./fakturalinjer.js";
+import { kiTilkoblinger, oauthBeskrivelser, oauthOffentlig } from "./oauth.js";
+import { mcpRuter } from "./mcp.js";
 import { rapportRuter } from "./rapporter.js";
 import { resendWebhook } from "./resendWebhook.js";
 import { diskRuter, googleCallback } from "./googleDisk.js";
@@ -254,26 +257,6 @@ const fakturaSkjema = z.object({
 const MAKSTAK_SQL = (n: number, kunde: number) =>
   `case when $${n}::boolean then (select k.makstak from faktura.kunder k where k.id = $${kunde}) else $${n + 1}::numeric end`;
 
-async function skrivLinjer(db: Db, orgId: string, fakturaId: string, linjer: z.infer<typeof linjeSkjema>[], gebyr: boolean) {
-  await db.query("delete from faktura.faktura_linjer where faktura_id = $1", [fakturaId]);
-  const alleLinjer = [...linjer];
-  if (gebyr) {
-    const o = await en(db, "select standard_gebyr from faktura.organisasjoner where id = $1", [orgId]);
-    if (o?.standard_gebyr > 0) alleLinjer.push({ beskrivelse: "Fakturagebyr", antall: 1, enhetspris: o.standard_gebyr, mva_sats: 25 });
-  }
-  let rekke = 0;
-  for (const l of alleLinjer) {
-    rekke += 1;
-    await db.query(
-      `insert into faktura.faktura_linjer (org_id, faktura_id, rekke, produkt_id, beskrivelse, antall, enhet, enhetspris, mva_sats,
-                                          rabatt_prosent, rabatt_belop)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [orgId, fakturaId, rekke, l.produkt_id ?? null, l.beskrivelse, l.antall, l.enhet ?? "stk", l.enhetspris, l.mva_sats ?? 25,
-       l.rabatt_prosent ?? null, l.rabatt_belop ?? null],
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Ruter
 // ---------------------------------------------------------------------------
@@ -296,6 +279,10 @@ export function lagApi() {
   app.route("/api/offentlig/avtaler", avtalerOffentlig());
   // Kontaktskjemaet på nettstedet: henvendelsen sendes på e-post til oss.
   app.route("/api/offentlig/kontakt", kontaktRuter());
+  // KI-assistenter (MCP, oauth.ts): beskrivelsene av ressursen og autorisasjonsserveren (RFC 9728 og
+  // RFC 8414), og registreringen og tokenene til assistentene.
+  app.route("/.well-known", oauthBeskrivelser());
+  app.route("/api/offentlig/oauth", oauthOffentlig());
   // Hoveddomenet, og domenene appen er flyttet fra (der viser appen en melding om den nye adressen).
   app.get("/api/offentlig/adresse", (c) => {
     c.header("cache-control", "public, max-age=300");
@@ -314,6 +301,8 @@ export function lagApi() {
   // Nye kontoer må godkjennes av plattformadministratoren før de kommer inn.
   api.use("*", async (c, next) => (c.req.path.startsWith("/api/offentlig/") ? next() : krevGodkjentKonto(c, next)));
   api.route("/passkeys", passkeyRuter());
+  // Samtykkesiden for KI-assistentene (MCP) og tilkoblingene (Innstillinger → Min konto → KI-tilkoblinger).
+  api.route("/ki-tilkoblinger", kiTilkoblinger());
   api.route("/admin", adminRuter());
   api.route("/disk", diskRuter());
   api.route("/push", pushRuter());
@@ -1456,10 +1445,12 @@ export function lagApi() {
         alle(
           db,
           // nokkel_navn: nøkkelen til et annet system, når det er det som gjorde endringen.
-          `select r.*, b.epost as bruker_epost, n.navn as nokkel_navn
+          // ki_navn: KI-assistenten (MCP), når brukeren gjorde den gjennom en.
+          `select r.*, b.epost as bruker_epost, n.navn as nokkel_navn, t.klient_navn as ki_navn
              from faktura.revisjonslogg r
              left join faktura.brukere b on b.id = r.bruker_id
              left join faktura.api_nokler n on n.id = r.api_nokkel
+             left join faktura.oauth_tilkoblinger t on t.id = r.mcp_tilkobling
             where r.org_id = $1 order by r.tid desc limit 200`,
           [orgId(c)],
         ),
@@ -1472,6 +1463,8 @@ export function lagApi() {
   api.route("/org/:org", org);
   // Andre systemer, med nøkkel i stedet for innlogging: før /api, som krever innlogging.
   app.route("/api/v1", apiV1());
+  // KI-assistentene (MCP, mcp.ts), med tokenet fra OAuth (oauth.ts) i stedet for innlogging.
+  app.route("/api/mcp", mcpRuter());
   app.route("/api", api);
   // Adresser nettstedet ikke har selv, når det ligger alene (forhåndsvisningen, landingsside/firebase.json):
   // gamle lenker til appen (e-post, bokmerker, banken, Altinn og varsler) sendes videre til appen med

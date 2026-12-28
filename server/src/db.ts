@@ -58,6 +58,15 @@ export async function somNokkel<T>(nokkelId: string, fn: (db: Db) => Promise<T>)
   });
 }
 
+// En KI-assistent (MCP, 0144_mcp.sql, mcp.ts): som brukeren som koblet den til, med tilkoblingen i
+// revisjonsloggen (app.mcp_tilkobling).
+export async function somAssistent<T>(brukerId: string, tilkoblingId: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  return transaksjon(async (db) => {
+    await db.query("select set_config('app.mcp_tilkobling', $1, true)", [tilkoblingId]);
+    return fn(db);
+  }, brukerId);
+}
+
 // Workeren: ingen bruker; tilgangen kommer fra rollen faktura_system.
 export async function somSystem<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   return transaksjon(fn, undefined, config.systemDatabaseUrl ? (systemPool ??= new pg.Pool({ connectionString: config.systemDatabaseUrl, max: 5 })) : undefined);

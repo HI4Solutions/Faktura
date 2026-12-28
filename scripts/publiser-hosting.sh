@@ -104,8 +104,9 @@ lag_nettsted() {
 # Appen under /app på nettstedet (web/src/appsti.ts): filene fra bygget ved siden av nettstedets
 # (favicon.svg og ikoner/ finnes i begge og er like, scripts/lag-ikoner.mjs), siden appen starter
 # fra som app/index.html med <meta name="app-sti">, og appens service worker (sw.js) med
-# app/index.html som skall. firebase.json får appens regler (som i web/firebase.json): /api/** til
-# API-et, og alt nettstedet ikke har selv, til appen.
+# app/index.html som skall. firebase.json får appens regler (som i web/firebase.json): /api/** og
+# beskrivelsene for KI-assistentene (/.well-known/oauth-…, docs/mcp.md) til API-et, og alt nettstedet
+# ikke har selv, til appen.
 legg_til_appen() {
   local dir="$1" app f
   app="$(mktemp -d)"
@@ -125,6 +126,8 @@ legg_til_appen() {
   rm -rf "$app"
   jq '.hosting.rewrites = [
         {"source": "/api/**", "run": {"serviceId": "faktura-api", "region": "europe-north1"}},
+        {"regex": "^/\\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/.*)?$",
+         "run": {"serviceId": "faktura-api", "region": "europe-north1"}},
         {"source": "**", "destination": "/app/index.html"}
       ]
       | .hosting.headers += [

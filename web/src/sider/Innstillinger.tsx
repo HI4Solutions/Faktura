@@ -19,6 +19,7 @@ import { SlettOrganisasjon } from "../slettOrg";
 import type { Avtaler } from "../avtaler";
 import { MineOpplysninger } from "../mineOpplysninger";
 import { SlettKonto } from "../slettKonto";
+import { KiTilkoblinger } from "./KiTilkoblinger";
 
 type OrgDel = "organisasjon" | "faktura" | "betaling" | "kontonr";
 type InnstillingFane = "organisasjon" | "faktura" | "personal" | "lonn" | "konto" | "app";
@@ -90,6 +91,7 @@ function underfaner(fane: InnstillingFane, org: MinOrg | null, orgs: MinOrg[]): 
       return [
         ["innlogging", "Innlogging"],
         ...(orgs.some((o) => harFunksjon(o, "google_disk")) ? [["disk", "Google Disk"] as [string, string]] : []),
+        ["ki", "KI-tilkoblinger"],
         ["opplysninger", "Opplysningene mine"],
         ["slett", "Slett kontoen"],
       ];
@@ -810,11 +812,12 @@ function PersonalOppsett({ del }: { del: string }) {
   );
 }
 
-// Min konto: innloggingen (passkeys og autentiseringsappen), Google Disk, opplysningene om kontoen og
-// slettingen.
+// Min konto: innloggingen (passkeys og autentiseringsappen), Google Disk, KI-assistentene,
+// opplysningene om kontoen og slettingen.
 function MinKonto({ del }: { del: string }) {
   const { meg } = useKonto();
   if (del === "disk") return <GoogleDisk />;
+  if (del === "ki") return <KiTilkoblinger />;
   if (del === "opplysninger") return <MineOpplysninger />;
   if (del === "slett") return <SlettKonto />;
   return (

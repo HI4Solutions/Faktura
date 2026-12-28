@@ -25,6 +25,7 @@ Modulene slås på hver for seg. Lønn krever Personal.
 - Hvordan sendes EHF? Gjennom foretakets egen konto hos en tilbyder i Peppol-nettverket, koblet til i innstillingene.
 - Hvilke banker virker? Banker som deler kontoinformasjon etter PSD2-reglene. Flere kontoer og banker kan kobles til samme foretak. Appen kan bare lese kontoene, ikke flytte penger.
 - Kan de ansatte bruke mobilen? Ja. De ser vaktene og lønnsslippene, fører timer, melder fravær og får push-varsler.
+- Kan vi bruke vår egen KI-assistent? Ja. Claude, ChatGPT og andre assistenter som støtter MCP, kobles til med adressen https://app.adminkonsoll.no/api/mcp. Brukeren godkjenner hver tilkobling for én organisasjon. Assistenten leser fakturaene, kundene og rapportene og kan lage fakturautkast, men sender aldri noe.
 
 ## Sikkerhet og personvern
 
