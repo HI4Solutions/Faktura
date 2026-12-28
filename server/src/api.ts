@@ -416,9 +416,20 @@ export function lagApi() {
     return c.json(o, 201);
   });
 
+  // Invitasjonene til e-postadressen som venter (0146_invitasjon_godkjenner.sql), også for en konto
+  // som venter på godkjenning: invitasjonen er godkjenningen, så den inviterte kommer inn uten lenken
+  // (den blir ofte borte når e-postadressen bekreftes). Bare med en bekreftet adresse.
+  api.get("/invitasjoner", async (c) => c.json(await bruk(c, async (db) => (await en<{ r: unknown[] }>(db, "select faktura.mine_invitasjoner() as r"))!.r)));
+
+  // Ta imot en invitasjon: med lenken (token), eller en av invitasjonene over (id).
   api.post("/invitasjoner/aksepter", async (c) => {
-    const b = await kropp(c, z.object({ token: z.string().min(10) }));
-    return c.json({ org_id: await bruk(c, async (db) => (await en(db, "select faktura.aksepter_invitasjon($1) as id", [b.token]))!.id) });
+    const b = await kropp(c, z.union([z.object({ token: z.string().min(10) }), z.object({ id: uuid })]));
+    const org = await bruk(c, async (db) =>
+      "token" in b
+        ? (await en(db, "select faktura.aksepter_invitasjon($1) as id", [b.token]))!.id
+        : (await en(db, "select faktura.aksepter_min_invitasjon($1) as id", [b.id]))!.id,
+    );
+    return c.json({ org_id: org });
   });
 
   api.post("/tilgang/:id/svar", async (c) => {

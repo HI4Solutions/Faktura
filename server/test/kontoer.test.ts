@@ -3,7 +3,7 @@
 // administratorene får e-post med modulene når e-posten er bekreftet, navnet skrevet inn og
 // modulene valgt. De godkjenner med modulene (eller andre), og brukeren får e-post om utfallet.
 // Organisasjonene brukeren lager etterpå, får bare funksjonene i modulene. En invitasjon fra en
-// organisasjon godkjenner kontoen.
+// organisasjon godkjenner kontoen, og mens den venter, får administratorene ingen e-post om kontoen.
 import { beforeAll, describe, expect, it } from "vitest";
 import { lagApi } from "../src/api.js";
 import { config } from "../src/config.js";
@@ -31,6 +31,11 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
   const sven = "Bearer test:uid-konto-sven:sven.konto@server.test:mfa:Sven%20Snart:venter";
   // Registrerer seg der e-postvarslene er av (testflaten, EPOSTVARSLER=0).
   const tea = "Bearer test:uid-konto-tea:tea.konto@server.test:mfa:Tea%20Testflate:venter";
+  // Invitert før hun lager kontoen (0146_invitasjon_godkjenner.sql): først rett fra registreringen,
+  // så med adressen bekreftet. Otto har en annen adresse.
+  const kariUbekreftet = "Bearer test:uid-konto-kari:kari.konto@server.test:mfa:Kari%20Invitert:venter:ubekreftet";
+  const kari = "Bearer test:uid-konto-kari:kari.konto@server.test:mfa:Kari%20Invitert:venter";
+  const otto = "Bearer test:uid-konto-otto:otto.konto@server.test:mfa:Otto%20Annen:venter";
 
   const kall = async (m: string, sti: string, hvem: string | null, k?: unknown) => {
     const r = await app.request(sti, {
@@ -355,6 +360,33 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
     const meg = (await kall("GET", "/api/meg", ivar)).data;
     expect(meg.bruker.status).toBe("godkjent");
     expect(meg.organisasjoner.map((o: any) => o.id)).toContain(org);
+  });
+
+  it("invitasjonen er godkjenningen: ingen e-post til administratorene, ikke blant dem som venter, og den inviterte tar imot uten lenken", async () => {
+    const org = (await kall("POST", "/api/organisasjoner", eier, { navn: "Invitert Rett AS" })).data.id;
+    expect(org).toEqual(expect.any(String));
+    expect((await kall("POST", `/api/org/${org}/invitasjoner`, eier, { epost: "Kari.Konto@server.test", rolle: "regnskap" })).status).toBe(201);
+    // Rett fra registreringen (adressen er ikke bekreftet): ingen invitasjoner å se.
+    expect((await kall("PATCH", "/api/meg", kariUbekreftet, { navn: "Kari Invitert", moduler: ["faktura"] })).status).toBe(200);
+    expect((await kall("GET", "/api/invitasjoner", kariUbekreftet)).data).toEqual([]);
+    // Bekreftet: ingen e-post til administratorene, og ikke blant dem som venter.
+    expect((await kall("GET", "/api/meg", kari)).data.bruker.status).toBe("venter");
+    expect(tilAdmin("kari.konto@server.test")).toHaveLength(0);
+    expect((await kall("GET", "/api/admin/kontoer", admin)).data.map((v: any) => v.epost)).not.toContain("kari.konto@server.test");
+    const inv = (await kall("GET", "/api/invitasjoner", kari)).data;
+    expect(inv).toEqual([expect.objectContaining({ org: "Invitert Rett AS", rolle: "regnskap", tilgangsrolle: null, invitert_av: "eier.konto@server.test" })]);
+    // En annen kan ikke ta imot den, og id-en må være en id.
+    const annen = await kall("POST", "/api/invitasjoner/aksepter", otto, { id: inv[0].id });
+    expect(annen.status).toBe(404);
+    expect(annen.data.error).toBe("Invitasjonen er ugyldig eller utløpt");
+    expect((await kall("POST", "/api/invitasjoner/aksepter", kari, { id: "ikke-en-id" })).status).toBe(400);
+    // Kari tar imot uten lenken, og er inne med en gang.
+    expect((await kall("POST", "/api/invitasjoner/aksepter", kari, { id: inv[0].id })).data.org_id).toBe(org);
+    const meg = (await kall("GET", "/api/meg", kari)).data;
+    expect(meg.bruker.status).toBe("godkjent");
+    expect(meg.organisasjoner.map((o: any) => o.id)).toContain(org);
+    expect((await kall("GET", "/api/invitasjoner", kari)).data).toEqual([]);
+    expect(tilAdmin("kari.konto@server.test")).toHaveLength(0);
   });
 
   it("plattformadministratoren og brukere fra før trenger ingen godkjenning", async () => {
