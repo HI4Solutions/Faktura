@@ -13,6 +13,7 @@ Koden:
 - `server/src/oauth.ts`: innloggingen (OAuth), beskrivelsene under `/.well-known` og rutene for
   samtykkesiden og fanen.
 - `db/migrations/0144_mcp.sql`: tabellene og funksjonene.
+- `db/migrations/0145_mcp_flere_organisasjoner.sql`: organisasjonene til tilkoblingene.
 - `web/src/sider/KobleTil.tsx`: samtykkesiden.
 - `web/src/sider/KiTilkoblinger.tsx`: fanen.
 - Testene: `server/test/mcp.test.ts`, `server/test/oauth.test.ts` og `db/tests/98_mcp.sql`.
@@ -31,23 +32,26 @@ kopieringsknapp og en kort veiledning.
 - **Cursor, VS Code og andre**: legg til en MCP-server av typen HTTP («Streamable HTTP») med adressen.
 
 Assistenten åpner samtykkesiden (`/koble-til`) i nettleseren. Der logger brukeren inn som vanlig,
-velger organisasjonen og tilgangene, og trykker «Gi tilgang». Så sendes brukeren tilbake til
-assistenten, og tilkoblingen virker.
+krysser av for organisasjonene (én, flere eller alle, med «Velg alle» og «Velg ingen») og
+tilgangene, og trykker «Gi tilgang». Så sendes brukeren tilbake til assistenten, og tilkoblingen
+virker.
 
 ## Hva assistenten får
 
-- Hver tilkobling gjelder én organisasjon. Den som vil bruke flere organisasjoner, kobler til én gang
-  for hver.
+- Én tilkobling gjelder organisasjonene brukeren krysset av for (høyst 100). Verktøyene kjøres i én
+  organisasjon om gangen: gjelder tilkoblingen flere, oppgir assistenten den med argumentet
+  `organisasjon` (id-en fra `list_organisasjoner`, organisasjonsnummeret eller navnet). Gjelder den
+  én, trengs ikke argumentet.
 - Assistenten ser bare det brukeren selv ser. Spørringene går som brukeren i databasen, med de samme
   reglene (RLS) og tilgangene som i appen.
-- Organisasjonen må ha Faktura slått på, og brukeren må kunne lese i den.
+- Organisasjonene må ha Faktura slått på, og brukeren må kunne lese i dem.
 
 Tilgangene brukeren krysser av for på samtykkesiden:
 
 | Tilgang | I appen | Gir |
 | --- | --- | --- |
 | `faktura:les` | Lese Faktura (alltid med) | Fakturaene, kundene, produktene, nøkkeltallene og rapportene i Faktura |
-| `faktura:utkast` | Lage kunder og fakturautkast | Nye kunder og fakturautkast. Krever at rollen kan skrive |
+| `faktura:utkast` | Lage kunder og fakturautkast | Nye kunder og fakturautkast, i organisasjonene der rollen kan lage fakturaer (minst én av dem) |
 | `rapporter:les` | Lese de andre rapportene | Rapportene i Personal, Lønn og Regnskap som brukeren har tilgang til |
 
 Ingen tilgang lar assistenten sende, utstede, kreditere, slette eller endre noe som finnes.
@@ -56,7 +60,7 @@ Ingen tilgang lar assistenten sende, utstede, kreditere, slette eller endre noe 
 
 | Verktøy | Tilgang | Gjør |
 | --- | --- | --- |
-| `hent_organisasjon` | `faktura:les` | Organisasjonen, rollen, neste fakturanummer, dagens dato og tilgangene |
+| `list_organisasjoner` | `faktura:les` | Organisasjonene tilkoblingen gjelder, med id, rollen, om assistenten kan lage utkast der, neste fakturanummer, dagens dato og tilgangene |
 | `sok_fakturaer` | `faktura:les` | Søk på status, forfall, kunde, tekst, datoer og type |
 | `hent_faktura` | `faktura:les` | Én faktura med linjene, betalingene, kreditnotaene og purringene |
 | `sok_kunder` | `faktura:les` | Søk på navn, e-post, organisasjonsnummer og kundenummer |
@@ -67,6 +71,10 @@ Ingen tilgang lar assistenten sende, utstede, kreditere, slette eller endre noe 
 | `kjor_rapport` | `faktura:les` (`rapporter:les` utenfor Faktura) | Én rapport fra rapportmodulen, høyst 1000 rader |
 | `lag_kunde` | `faktura:utkast` | Ny kunde, eller den som finnes fra før med samme organisasjonsnummer eller navn og e-post |
 | `lag_fakturautkast` | `faktura:utkast` | Fakturautkast med linjer, produktene og mva fra organisasjonen |
+
+Alle verktøyene unntatt `list_organisasjoner` har argumentet `organisasjon`. Det står i listen over
+verktøyene, og er påkrevd, når tilkoblingen gjelder flere organisasjoner. Mangler det da, eller er
+organisasjonen ikke med i tilkoblingen, får assistenten en feil med organisasjonene den kan velge.
 
 Fakturaen, kunden, rapporten og utkastet kommer med en lenke til det samme i appen. Utkastene får
 notatet «Laget av KI-assistenten «…».», og revisjonsloggen viser hvilken tilkobling som laget dem.
@@ -88,16 +96,26 @@ notatet «Laget av KI-assistenten «…».», og revisjonsloggen viser hvilken t
   (f.eks. `cursor://`). Samtykkesiden viser hvor brukeren sendes.
 - Registreringen er begrenset til 30 i timen fra hver IP-adresse og 1000 i timen i alt. Assistenter
   som har registrert seg uten å bli brukt, slettes etter et døgn.
-- En bruker kan ha 20 tilkoblinger som virker i hver organisasjon.
-- Revisjonsloggen viser hvilken tilkobling (og assistent) som gjorde endringen.
+- En bruker kan ha 20 tilkoblinger som virker. De som bare gjaldt organisasjoner som er slettet eller
+  tatt ut, teller ikke.
+- Revisjonsloggen viser hvilken tilkobling (og assistent) som gjorde endringen. I loggen til hver
+  organisasjon står det når den ble lagt til i en tilkobling, og når og av hvem den ble tatt ut.
 
 Tilkoblingen slutter å virke når
 
-- brukeren kobler den fra under **Min konto → KI-tilkoblinger**,
-- en eier eller administrator i organisasjonen kobler den fra (de ser alle tilkoblingene der),
+- brukeren kobler den fra under **Min konto → KI-tilkoblinger** (i alle organisasjonene),
 - brukeren sletter kontoen sin,
+- ingen av organisasjonene er igjen.
+
+I én av organisasjonene slutter den å virke når
+
+- en eier eller administrator der tar organisasjonen ut av tilkoblingen. De ser alle tilkoblingene til
+  organisasjonen, og av de andre organisasjonene en tilkobling gjelder, bare dem der de selv er eier
+  eller administrator,
 - organisasjonen slettes eller stenges, eller Faktura slås av,
 - brukeren mister tilgangen til organisasjonen.
+
+Tilkoblingen virker videre i de andre organisasjonene.
 
 «Last ned opplysningene mine» viser tilkoblingene brukeren har hatt.
 

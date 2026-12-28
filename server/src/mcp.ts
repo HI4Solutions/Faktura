@@ -1,9 +1,9 @@
 // KI-assistenter (MCP, docs/mcp.md): Model Context Protocol over Streamable HTTP, uten økter og uten
 // SSE-strøm: hver POST til /api/mcp er én JSON-RPC-melding (eller en liste, som i 2025-03-26), og
 // svaret er JSON. Assistenten sender tilgangstokenet fra OAuth (oauth.ts), og verktøyene kjører som
-// brukeren som koblet den til (somAssistent: RLS og faktura.kan som i appen), i organisasjonen
-// tilkoblingen gjelder, med tilgangene brukeren godkjente. Ingenting sendes til kunder herfra: et
-// utkast sendes av brukeren i appen.
+// brukeren som koblet den til (somAssistent: RLS og faktura.kan som i appen), i én av organisasjonene
+// tilkoblingen gjelder (argumentet organisasjon når den gjelder flere), med tilgangene brukeren
+// godkjente. Ingenting sendes til kunder herfra: et utkast sendes av brukeren i appen.
 //
 // Protokollen er liten (initialize, ping, tools/list og tools/call), så den er skrevet her i stedet
 // for å ta inn SDK-et med alle avhengighetene. Assistentene ber om versjonen de kan; de eldre svares
@@ -39,7 +39,7 @@ const grense = (std: number, maks: number) => z.number().int().min(1).max(maks).
 const forskyvning = z.number().int().min(0).max(100_000).optional().describe("Hopp over så mange rader (for neste side)");
 // Søketekst i ILIKE, med % og _ som vanlige tegn.
 const sokeord = (s: string) => `%${s.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-const lenke = (t: Tilkobling, sti: string) => `${config.appUrl}${sti}?org=${t.org_id}`;
+const lenke = (t: IOrg, sti: string) => `${config.appUrl}${sti}?org=${t.org_id}`;
 
 const UTESTAENDE = "coalesce(f.sum_inkl_mva, 0) - f.kreditert_belop - f.betalt_belop";
 const ULIKT_BETALT = "f.status = 'utstedt' and f.type = 'faktura'";
@@ -48,8 +48,12 @@ const FORFALT = `${ULIKT_BETALT} and f.forfallsdato < faktura.i_dag()`;
 const I_MAANED = "f.status <> 'utkast' and f.fakturadato >= d.mnd and f.fakturadato < d.neste_mnd";
 const I_AAR = "f.status <> 'utkast' and f.fakturadato >= d.aar and f.fakturadato < d.neste_aar";
 
+// Tilkoblingen i organisasjonen verktøyet kjøres i (kallVerktoy velger den blant org_ider).
+type IOrg = Tilkobling & { org_id: string };
+
 // Et verktøy: navnet, beskrivelsen for språkmodellen, argumentene (zod), tilgangen det krever, og om
-// det bare leser.
+// det bare leser. Verktøyene kjøres i én organisasjon, unntatt de som gjelder hele tilkoblingen
+// (hele: list_organisasjoner).
 type Verktoy = {
   navn: string;
   tittel: string;
@@ -57,12 +61,14 @@ type Verktoy = {
   inn: z.ZodObject;
   tilgang: Tilgang;
   leser: boolean;
-  kjor: (a: any, t: Tilkobling) => Promise<Record<string, unknown>>;
-};
+} & (
+  | { hele: true; kjor: (a: any, t: Tilkobling) => Promise<Record<string, unknown>> }
+  | { hele?: undefined; kjor: (a: any, t: IOrg) => Promise<Record<string, unknown>> }
+);
 
-// Som brukeren, i organisasjonen tilkoblingen gjelder: brukeren må fortsatt kunne lese der, og
-// Faktura må være slått på. modul: for tilgangen med de egne rollene (som rutene i funksjoner.ts).
-function iOrg<T>(t: Tilkobling, fn: (db: Db) => Promise<T>, modul?: string | null): Promise<T> {
+// Som brukeren, i organisasjonen verktøyet kjøres i: brukeren må fortsatt kunne lese der, og Faktura
+// må være slått på. modul: for tilgangen med de egne rollene (som rutene i funksjoner.ts).
+function iOrg<T>(t: IOrg, fn: (db: Db) => Promise<T>, modul?: string | null): Promise<T> {
   const kjor = () =>
     somAssistent(t.bruker_id, t.tilkobling_id, async (db) => {
       await db.query("select faktura.krev($1, 'les')", [t.org_id]);
@@ -71,6 +77,61 @@ function iOrg<T>(t: Tilkobling, fn: (db: Db) => Promise<T>, modul?: string | nul
       return fn(db);
     });
   return modul ? modulKontekst.run(modul, kjor) : kjor();
+}
+
+// Kunder og utkast: bare der rollen kan lage fakturaer (som faktura.krev(..., 'skriv')).
+async function krevSkriv(db: Db, t: IOrg) {
+  const k = await en<{ ok: boolean }>(db, "select faktura.kan($1, 'skriv') as ok", [t.org_id]);
+  if (!k?.ok)
+    throw new ApiFeil(403, "Rollen brukeren har i organisasjonen, kan ikke lage kunder eller fakturaer. Velg en organisasjon der kan_lage_utkast er true (list_organisasjoner).");
+}
+
+// ---------------------------------------------------------------------------
+// Organisasjonene
+// ---------------------------------------------------------------------------
+
+type Org = { id: string; navn: string; orgnr: string | null };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Organisasjonene i tilkoblingen som brukeren fortsatt kan lese i, med Faktura slått på.
+const organisasjonene = (t: Tilkobling) =>
+  somAssistent(t.bruker_id, t.tilkobling_id, (db) =>
+    alle<Org>(
+      db,
+      `select o.id, o.navn, o.orgnr from faktura.organisasjoner o
+        where o.id = any($1::uuid[]) and faktura.kan(o.id, 'les') and faktura.har_funksjon(o.id, 'faktura')
+        order by o.navn, o.id`,
+      [t.org_ider],
+    ),
+  );
+
+const navnPaa = (o: Org) => `«${o.navn}»${o.orgnr ? ` (org.nr. ${o.orgnr})` : ""}`;
+const oppramsing = (orger: Org[]) => orger.map((o) => `${navnPaa(o)}, id ${o.id}`).join("; ");
+
+// Argumentet organisasjon i verktøyene som kjøres i én organisasjon.
+const organisasjonArg = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe("Organisasjonen verktøyet gjelder: id-en fra list_organisasjoner, organisasjonsnummeret eller navnet");
+
+// Organisasjonen verktøyet kjøres i: id-en, org.nr. (med eller uten mellomrom) eller navnet, blant dem
+// tilkoblingen gjelder. Uten argumentet: den ene, når tilkoblingen gjelder én.
+async function velgOrganisasjon(t: Tilkobling, verdi?: string): Promise<{ org_id: string } | { feil: string }> {
+  if (!verdi && t.org_ider.length === 1) return { org_id: t.org_ider[0] };
+  if (verdi && UUID.test(verdi) && t.org_ider.includes(verdi.toLowerCase())) return { org_id: verdi.toLowerCase() };
+  const orger = await organisasjonene(t);
+  if (!orger.length) return { feil: "Brukeren har ikke lenger tilgang til Faktura i noen av organisasjonene i tilkoblingen." };
+  if (!verdi)
+    return { feil: `Tilkoblingen gjelder flere organisasjoner. Oppgi organisasjon (id-en, org.nr. eller navnet) – én av: ${oppramsing(orger)}.` };
+  const nr = verdi.replace(/\s/g, "");
+  const treff = /^\d{9}$/.test(nr) ? orger.filter((o) => o.orgnr === nr) : orger.filter((o) => o.navn.toLowerCase() === verdi.toLowerCase());
+  if (treff.length === 1) return { org_id: treff[0].id };
+  if (treff.length > 1) return { feil: `Flere av organisasjonene passer. Oppgi id-en – én av: ${oppramsing(treff)}.` };
+  return {
+    feil: `Organisasjonen er ikke med i tilkoblingen (eller brukeren har ikke tilgang der lenger). Tilkoblingen gjelder: ${oppramsing(orger)}. Skal assistenten få tilgang til flere, kan brukeren koble til på nytt og krysse av for dem.`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -143,25 +204,36 @@ const rapportInn = z.object({
 
 export const VERKTOY: Verktoy[] = [
   {
-    navn: "hent_organisasjon",
-    tittel: "Organisasjonen",
+    navn: "list_organisasjoner",
+    tittel: "Organisasjonene",
     beskrivelse:
-      "Organisasjonen assistenten er koblet til: navn, org.nr., adresse, om den er mva-registrert, betalingsfristen og fakturagebyret, brukerens rolle og hvilke tilganger tilkoblingen har.",
+      "Organisasjonene assistenten er koblet til, med id (oppgi den, org.nr. eller navnet som organisasjon i de andre verktøyene), navn, org.nr., adresse, om den er mva-registrert, betalingsfristen og fakturagebyret, brukerens rolle og om assistenten kan lage kunder og utkast der (kan_lage_utkast). I tillegg dagens dato og hvilke tilganger tilkoblingen har.",
     inn: z.object({}),
     tilgang: "faktura:les",
     leser: true,
+    hele: true,
     kjor: (_a, t) =>
-      iOrg(t, async (db) => {
-        const o = await en(
+      somAssistent(t.bruker_id, t.tilkobling_id, async (db) => {
+        const orger = await alle<{ id: string; kan_skrive: boolean }>(
           db,
-          `select o.navn, o.orgnr, o.type, o.mva_registrert, o.adresse, o.postnr, o.poststed, o.land, o.epost, o.telefon,
+          `select o.id, o.navn, o.orgnr, o.type, o.mva_registrert, o.adresse, o.postnr, o.poststed, o.land, o.epost, o.telefon,
                   o.standard_forfall_dager as betalingsfrist_dager, o.standard_gebyr as fakturagebyr, faktura.rolle(o.id) as din_rolle,
-                  s.neste_fakturanummer, faktura.i_dag() as i_dag
+                  faktura.kan(o.id, 'skriv') as kan_skrive, s.neste_fakturanummer
              from faktura.organisasjoner o left join faktura.nummerserier s on s.org_id = o.id
-            where o.id = $1`,
-          [t.org_id],
+            where o.id = any($1::uuid[]) and faktura.kan(o.id, 'les') and faktura.har_funksjon(o.id, 'faktura')
+            order by o.navn, o.id`,
+          [t.org_ider],
         );
-        return { ...o, tilkoblingens_tilganger: t.tilganger, lenke: lenke(t, "/") };
+        const d = await en<{ i_dag: string }>(db, "select faktura.i_dag() as i_dag");
+        return {
+          i_dag: d!.i_dag,
+          tilkoblingens_tilganger: t.tilganger,
+          organisasjoner: orger.map(({ kan_skrive, ...o }) => ({
+            ...o,
+            kan_lage_utkast: kan_skrive && t.tilganger.includes("faktura:utkast"),
+            lenke: lenke({ ...t, org_id: o.id }, "/"),
+          })),
+        };
       }),
   },
   {
@@ -441,7 +513,7 @@ export const VERKTOY: Verktoy[] = [
     leser: false,
     kjor: (a: z.infer<typeof kundeInn>, t) =>
       iOrg(t, async (db) => {
-        await db.query("select faktura.krev($1, 'skriv')", [t.org_id]);
+        await krevSkriv(db, t);
         const finnes = await en(
           db,
           `select id, kundenummer, type, navn, orgnr, epost from faktura.kunder
@@ -470,7 +542,7 @@ export const VERKTOY: Verktoy[] = [
     leser: false,
     kjor: (a: z.infer<typeof utkastInn>, t) =>
       iOrg(t, async (db) => {
-        await db.query("select faktura.krev($1, 'skriv')", [t.org_id]);
+        await krevSkriv(db, t);
         if (a.fakturadato && a.forfallsdato && a.forfallsdato < a.fakturadato) throw new ApiFeil(400, "Forfallsdatoen kan ikke være før fakturadatoen");
         const kunde = await en<{ id: string; navn: string }>(db, "select id, navn from faktura.kunder where id = $1 and org_id = $2", [a.kunde_id, t.org_id]);
         if (!kunde) throw new ApiFeil(404, "Fant ikke kunden. Bruk sok_kunder eller lag_kunde.");
@@ -539,11 +611,19 @@ function skjemaFor(inn: z.ZodObject): Record<string, unknown> {
   return { ...s, type: "object" };
 }
 
-const beskriv = (v: Verktoy) => ({
+// Argumentene: med organisasjon (valgfri) for verktøyene som kjøres i én organisasjon.
+const INN = new Map(VERKTOY.map((v) => [v.navn, v.hele ? v.inn : v.inn.extend({ organisasjon: organisasjonArg.optional() })]));
+
+// I listen: organisasjon er med, og påkrevd, når tilkoblingen gjelder flere organisasjoner. Gjelder
+// den én, trengs den ikke (den godtas likevel).
+const SKJEMA_EN = new Map(VERKTOY.map((v) => [v.navn, skjemaFor(v.inn)]));
+const SKJEMA_FLERE = new Map(VERKTOY.map((v) => [v.navn, skjemaFor(v.hele ? v.inn : v.inn.extend({ organisasjon: organisasjonArg }))]));
+
+const beskriv = (v: Verktoy, flere: boolean) => ({
   name: v.navn,
   title: v.tittel,
   description: v.beskrivelse,
-  inputSchema: skjemaFor(v.inn),
+  inputSchema: (flere ? SKJEMA_FLERE : SKJEMA_EN).get(v.navn),
   annotations: { title: v.tittel, readOnlyHint: v.leser, destructiveHint: false, idempotentHint: v.leser, openWorldHint: false },
 });
 
@@ -557,11 +637,23 @@ const TILGANGSNAVN: Record<Tilgang, string> = {
 // Protokollen
 // ---------------------------------------------------------------------------
 
+// Organisasjonene (de ti første ved navn) står i instruksjonene; list_organisasjoner har alle.
 async function instruksjoner(t: Tilkobling): Promise<string> {
-  const o = await iOrg(t, (db) => en<{ navn: string; orgnr: string | null }>(db, "select navn, orgnr from faktura.organisasjoner where id = $1", [t.org_id])).catch(() => undefined);
+  const orger = await organisasjonene(t).catch(() => [] as Org[]);
   const kan = t.tilganger.map((x) => TILGANGSNAVN[x]).join(", ");
+  const hvor =
+    orger.length === 1
+      ? ` Du er koblet til organisasjonen ${navnPaa(orger[0])}.`
+      : orger.length > 1
+        ? ` Du er koblet til ${orger.length} organisasjoner: ${orger.slice(0, 10).map(navnPaa).join(", ")}${orger.length > 10 ? " med flere (list_organisasjoner)" : ""}.`
+        : "";
   return [
-    `Admin Konsoll er et norsk system for fakturering og administrasjon.${o ? ` Du er koblet til organisasjonen «${o.navn}»${o.orgnr ? ` (org.nr. ${o.orgnr})` : ""}.` : ""}`,
+    `Admin Konsoll er et norsk system for fakturering og administrasjon.${hvor}`,
+    ...(orger.length > 1
+      ? [
+          `Verktøyene gjelder én organisasjon om gangen: oppgi organisasjon (id-en fra list_organisasjoner, org.nr. eller navnet), og spør brukeren når det er uklart hvilken det gjelder.${t.tilganger.includes("faktura:utkast") ? " Kunder og utkast kan bare lages der kan_lage_utkast er true." : ""}`,
+        ]
+      : []),
     `Tilkoblingen kan: ${kan}.`,
     "Beløp er i norske kroner (NOK). Datoer er ÅÅÅÅ-MM-DD. Fakturaene har status utkast (ikke sendt), utstedt (sendt, ikke betalt), betalt eller kreditert.",
     "Ingenting sendes til kunder herfra: et fakturautkast må brukeren se over og sende selv i Admin Konsoll. Spør brukeren før du lager noe, og vis lenken til utkastet etterpå.",
@@ -576,10 +668,17 @@ async function kallVerktoy(params: unknown, t: Tilkobling) {
   const feil = (tekst: string) => ({ content: [{ type: "text", text: tekst }], isError: true });
   if (!t.tilganger.includes(v.tilgang))
     return feil(`Tilkoblingen har ikke tilgang til å ${TILGANGSNAVN[v.tilgang]}. Brukeren kan koble til på nytt fra assistenten og krysse av for det på godkjenningssiden.`);
-  const inn = v.inn.safeParse(p.data.arguments ?? {});
+  const inn = INN.get(v.navn)!.safeParse(p.data.arguments ?? {});
   if (!inn.success) return feil(`Ugyldige argumenter: ${inn.error.issues.map((i) => `${i.path.join(".") || "argumentene"}: ${i.message}`).join("; ")}`);
   try {
-    const resultat = await v.kjor(inn.data, t);
+    let resultat: Record<string, unknown>;
+    if (v.hele) resultat = await v.kjor(inn.data, t);
+    else {
+      const { organisasjon, ...a } = inn.data as { organisasjon?: string };
+      const valgt = await velgOrganisasjon(t, organisasjon);
+      if ("feil" in valgt) return feil(valgt.feil);
+      resultat = await v.kjor(a, { ...t, org_id: valgt.org_id });
+    }
     return { content: [{ type: "text", text: JSON.stringify(resultat) }], structuredContent: resultat };
   } catch (e) {
     const { status, error } = tilHttp(e);
@@ -605,7 +704,7 @@ async function metode(method: string, params: unknown, t: Tilkobling): Promise<u
     case "ping":
       return {};
     case "tools/list":
-      return { tools: VERKTOY.filter((v) => t.tilganger.includes(v.tilgang)).map(beskriv) };
+      return { tools: VERKTOY.filter((v) => t.tilganger.includes(v.tilgang)).map((v) => beskriv(v, t.org_ider.length > 1)) };
     case "tools/call":
       return kallVerktoy(params, t);
     // Assistenter som spør selv om serveren ikke har dem, får tomme lister.

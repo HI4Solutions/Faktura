@@ -390,7 +390,8 @@ export function oauthOffentlig() {
 // MCP-endepunktet slår opp tokenet
 // ---------------------------------------------------------------------------
 
-export type Tilkobling = { tilkobling_id: string; bruker_id: string; org_id: string; tilganger: Tilgang[]; klient_navn: string; ressurs: string };
+// org_ider: organisasjonene tilkoblingen gjelder (etter navnet); verktøyene kjøres i én av dem (mcp.ts).
+export type Tilkobling = { tilkobling_id: string; bruker_id: string; org_ider: string[]; tilganger: Tilgang[]; klient_navn: string; ressurs: string };
 
 export async function slaOppTilgangstoken(token: string): Promise<Tilkobling | undefined> {
   if (!TILGANGSTOKEN.test(token)) return undefined;
@@ -456,7 +457,10 @@ async function sjekkForesporsel(q: Foresporsel): Promise<Sjekket> {
 }
 
 const godkjennSkjema = foresporselSkjema.extend({
-  org: z.string().uuid("Velg organisasjonen"),
+  // Organisasjonene brukeren krysset av for (oauth_lag_kode sjekker dem). org: én, fra appen før det
+  // gikk an å velge flere.
+  organisasjoner: z.array(z.string().uuid("Velg organisasjonene")).max(100, "Velg høyst 100 organisasjoner").optional(),
+  org: z.string().uuid("Velg organisasjonen").optional(),
   tilganger: z.array(z.enum(TILGANGER)).max(TILGANGER.length),
 });
 
@@ -465,7 +469,7 @@ export function kiTilkoblinger() {
   const bruker = (c: Context) => c.get("bruker");
 
   // Samtykkesiden: hvem som ber om tilgang, hvor brukeren sendes etterpå, og organisasjonene brukeren
-  // kan koble til (der brukeren kan lese og Faktura er slått på).
+  // kan koble til (der brukeren kan lese og Faktura er slått på), med om rollen kan lage fakturaer.
   app.get("/foresporsel", async (c) => {
     const s = await sjekkForesporsel(foresporselSkjema.parse(c.req.query()));
     c.header("cache-control", "no-store");
@@ -490,7 +494,8 @@ export function kiTilkoblinger() {
     });
   });
 
-  // Brukeren godkjenner: koden lages, og appen sender brukeren tilbake til assistenten med den.
+  // Brukeren godkjenner, for én eller flere organisasjoner: koden lages, og appen sender brukeren
+  // tilbake til assistenten med den.
   app.post("/godkjenn", async (c) => {
     krevMfa(c);
     const b = godkjennSkjema.parse(await c.req.json().catch(() => ({})));
@@ -499,7 +504,15 @@ export function kiTilkoblinger() {
     const tilganger = TILGANGER.filter((t) => t === "faktura:les" || (b.tilganger.includes(t) && s.tilbud.includes(t)));
     const kode = tilfeldig("akc_");
     await somBruker(bruker(c).id, (db) =>
-      db.query("select faktura.oauth_lag_kode($1, $2, $3, $4, $5, $6, $7)", [hashToken(kode), s.klientId, b.org, tilganger, s.ressurs, s.tilbakeadresse, s.utfordring]),
+      db.query("select faktura.oauth_lag_kode($1, $2, $3::uuid[], $4, $5, $6, $7)", [
+        hashToken(kode),
+        s.klientId,
+        b.organisasjoner ?? (b.org ? [b.org] : []),
+        tilganger,
+        s.ressurs,
+        s.tilbakeadresse,
+        s.utfordring,
+      ]),
     );
     c.header("cache-control", "no-store");
     return c.json({ adresse: tilbakeMed(s.tilbakeadresse, { code: kode, state: s.state }) });
@@ -515,12 +528,14 @@ export function kiTilkoblinger() {
     return c.json({ adresse: tilbakeMed(s.tilbakeadresse, { error: "access_denied", error_description: "The user denied access", state: s.state }) });
   });
 
-  // Tilkoblingene som virker: brukerens egne, og alle i organisasjonene der brukeren er eier eller
-  // administrator.
+  // Tilkoblingene som virker, med organisasjonene: alle for brukerens egne, og for de andres dem der
+  // brukeren er eier eller administrator.
   app.get("/tilkoblinger", async (c) =>
     c.json(await somBruker(bruker(c).id, (db) => alle(db, "select * from faktura.oauth_tilkoblinger_liste()"))),
   );
 
+  // Koble fra: brukerens egen kobles fra helt. I en annens tas organisasjonene der brukeren er eier eller
+  // administrator, ut; den virker videre i de andre (oauth_trekk).
   app.post("/tilkoblinger/:id/trekk", async (c) => {
     const id = z.string().uuid().parse(c.req.param("id"));
     await somBruker(bruker(c).id, (db) => db.query("select faktura.oauth_trekk($1)", [id]));

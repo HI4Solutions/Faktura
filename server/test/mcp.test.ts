@@ -1,7 +1,8 @@
 // KI-assistentene (MCP, mcp.ts): uten token får assistenten veien til OAuth; med token svarer
 // endepunktet på JSON-RPC (initialize, ping, tools/list og tools/call), med verktøyene tilgangene gir,
-// som brukeren som koblet til og bare i organisasjonen tilkoblingen gjelder. Utkastene sendes ikke, og
-// revisjonsloggen viser hvilken assistent som gjorde endringen.
+// som brukeren som koblet til og bare i organisasjonene tilkoblingen gjelder (argumentet organisasjon
+// når den gjelder flere). Utkastene sendes ikke, og revisjonsloggen viser hvilken assistent som gjorde
+// endringen.
 import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { config } from "../src/config.js";
@@ -41,11 +42,16 @@ describe("verktøyene", () => {
 describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
   const app = lagApi();
   const ko: Oppgave[] = [];
-  const eier = "Bearer test:uid-mcp-eier:mcp-eier@server.test:mfa:Mia Eier";
-  const annen = "Bearer test:uid-mcp-annen:mcp-annen@server.test:mfa";
+  // Egne bruker-id-er: databasetestene (98_mcp.sql) har kjørt i samme database.
+  const eier = "Bearer test:uid-mcp-srv-eier:mcp-eier@server.test:mfa:Mia Eier";
+  const annen = "Bearer test:uid-mcp-srv-annen:mcp-annen@server.test:mfa";
   const CB = "https://claude.ai/api/mcp/auth_callback";
   let org: string;
+  let org2: string; // en annens, der eieren er regnskapsfører
+  let fremmed: string;
+  let klient: string;
   let kunde: string;
+  let bergenKunde: string;
   let produkt: string;
   let faktura: string;
   let fremmedKunde: string;
@@ -78,7 +84,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     expect(JSON.parse(res.content[0].text)).toEqual(res.structuredContent);
     return res.structuredContent as any;
   };
-  const kobleTil = async (klient: string, tilganger: string[]) => {
+  const kobleTil = async (klient: string, tilganger: string[], organisasjoner = [org]) => {
     const verifikator = randomBytes(32).toString("base64url");
     const g = await kall("POST", "/api/ki-tilkoblinger/godkjenn", eier, {
       response_type: "code",
@@ -88,7 +94,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
       code_challenge: createHash("sha256").update(verifikator).digest("base64url"),
       code_challenge_method: "S256",
       resource: `${base()}/api/mcp`,
-      org,
+      organisasjoner,
       tilganger,
     });
     expect(g.status).toBe(200);
@@ -122,13 +128,19 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     const idag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
     expect((await kall("POST", `/api/org/${org}/fakturaer/${faktura}/betalinger`, eier, { belop: 1000, dato: idag })).status).toBe(200);
     // En annen organisasjon, med en kunde assistenten ikke skal se.
-    const fremmed = (await kall("POST", "/api/organisasjoner", annen, { navn: "Fremmed AS", orgnr: "987654325" })).data.id;
+    fremmed = (await kall("POST", "/api/organisasjoner", annen, { navn: "Fremmed AS", orgnr: "987654325" })).data.id;
     fremmedKunde = (await kall("POST", `/api/org/${fremmed}/kunder`, annen, { navn: "Hemmelig Kunde AS" })).data.id;
+    // Og en der eieren er regnskapsfører (for tilkoblingen med flere organisasjoner).
+    org2 = (await kall("POST", "/api/organisasjoner", annen, { navn: "Bergen Eksempel AS", orgnr: "916000006" })).data.id;
+    bergenKunde = (await kall("POST", `/api/org/${org2}/kunder`, annen, { navn: "Bergen Kunde AS" })).data.id;
+    const inv = await kall("POST", `/api/org/${org2}/invitasjoner`, annen, { epost: "mcp-eier@server.test", rolle: "regnskap" });
+    expect((await kall("POST", "/api/invitasjoner/aksepter", eier, { token: inv.data.lenke.split("/").pop() })).status).toBe(200);
 
     const reg = await kall("POST", "/api/offentlig/oauth/registrer", "", { client_name: "Testassistent", redirect_uris: [CB], token_endpoint_auth_method: "none" });
     expect(reg.status).toBe(201);
-    les = await kobleTil(reg.data.client_id, ["faktura:les"]);
-    alt = await kobleTil(reg.data.client_id, ["faktura:les", "faktura:utkast", "rapporter:les"]);
+    klient = reg.data.client_id;
+    les = await kobleTil(klient, ["faktura:les"]);
+    alt = await kobleTil(klient, ["faktura:les", "faktura:utkast", "rapporter:les"]);
     const liste = (await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", eier)).data as any[];
     altTilkobling = liste.find((t) => t.tilganger.includes("faktura:utkast")).id;
   });
@@ -196,6 +208,8 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     const utkast = verktoyene.find((v) => v.name === "lag_fakturautkast");
     expect(utkast.inputSchema).toMatchObject({ type: "object", required: ["kunde_id", "linjer"] });
     expect(utkast.inputSchema.$schema).toBeUndefined();
+    // Tilkoblingen gjelder én organisasjon: argumentet organisasjon trengs ikke.
+    expect(utkast.inputSchema.properties.organisasjon).toBeUndefined();
     expect(utkast.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(verktoyene.find((v) => v.name === "sok_kunder").annotations.readOnlyHint).toBe(true);
   });
@@ -203,7 +217,11 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
   // --- Leseverktøyene ---------------------------------------------------------
 
   it("organisasjonen, fakturaene og én faktura med lenke", async () => {
-    expect(await verktoy(les, "hent_organisasjon")).toMatchObject({ navn: "Eksempel AS", orgnr: "123456785", din_rolle: "eier", tilkoblingens_tilganger: ["faktura:les"] });
+    expect(await verktoy(les, "list_organisasjoner")).toMatchObject({
+      tilkoblingens_tilganger: ["faktura:les"],
+      organisasjoner: [{ id: org, navn: "Eksempel AS", orgnr: "123456785", din_rolle: "eier", kan_lage_utkast: false, lenke: `${config.appUrl}/?org=${org}` }],
+    });
+    expect((await verktoy(alt, "list_organisasjoner")).organisasjoner).toEqual([expect.objectContaining({ id: org, kan_lage_utkast: true, mva_registrert: true })]);
     const s = await verktoy(les, "sok_fakturaer", { sok: "nordmann" });
     expect(s.totalt).toBe(1);
     expect(s.fakturaer[0]).toMatchObject({ id: faktura, fakturanummer: 1, status: "utstedt", kunde_navn: "Kari Nordmann AS", sum_inkl_mva: 3750, utestaende: 2750, forfalt: false });
@@ -230,6 +248,8 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     expect(k.siste_fakturaer).toHaveLength(1);
     expect((await verktoy(les, "sok_produkter", { sok: "K-100" })).produkter).toEqual([expect.objectContaining({ navn: "Konsulenttime", enhetspris: 1000, enhet: "time" })]);
 
+    // Organisasjonen kan oppgis også når tilkoblingen gjelder én.
+    expect((await verktoy(les, "nokkeltall", { organisasjon: "123456785" })).utestaende).toBe(2750);
     const n = await verktoy(les, "nokkeltall");
     expect(n).toMatchObject({
       utestaende: 2750,
@@ -318,6 +338,65 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     expect(fraAssistenten.map((r) => r.tabell)).toEqual(expect.arrayContaining(["kunder", "fakturaer", "faktura_linjer"]));
     expect(fraAssistenten.every((r) => r.ki_navn === "Testassistent" && r.bruker_epost === "mcp-eier@server.test")).toBe(true);
     expect(logg.find((r) => r.tabell === "fakturaer" && r.rad_id === faktura && r.handling === "INSERT")?.mcp_tilkobling ?? null).toBeNull();
+  });
+
+  // --- Flere organisasjoner ---------------------------------------------------
+
+  it("én tilkobling for flere organisasjoner: organisasjon i verktøyene, og eieren av den ene tar den ut", async () => {
+    const flere = await kobleTil(klient, ["faktura:les", "faktura:utkast"], [org2, org]);
+    const init = await rpc(flere, "initialize", { protocolVersion: "2025-06-18" });
+    expect(init.data.result.instructions).toContain("Du er koblet til 2 organisasjoner: «Bergen Eksempel AS» (org.nr. 916000006), «Eksempel AS» (org.nr. 123456785).");
+    expect(init.data.result.instructions).toContain("Kunder og utkast kan bare lages der kan_lage_utkast er true.");
+    // Verktøyene som gjelder én organisasjon, krever organisasjon.
+    const verktoyene = (await rpc(flere, "tools/list")).data.result.tools as any[];
+    expect(verktoyene.find((v) => v.name === "sok_kunder").inputSchema.required).toEqual(["organisasjon"]);
+    expect(verktoyene.find((v) => v.name === "lag_fakturautkast").inputSchema.required).toEqual(["kunde_id", "linjer", "organisasjon"]);
+    expect(verktoyene.find((v) => v.name === "list_organisasjoner").inputSchema.properties).toEqual({});
+
+    expect((await verktoy(flere, "list_organisasjoner")).organisasjoner).toEqual([
+      expect.objectContaining({ id: org2, navn: "Bergen Eksempel AS", din_rolle: "regnskap", kan_lage_utkast: false }),
+      expect.objectContaining({ id: org, navn: "Eksempel AS", din_rolle: "eier", kan_lage_utkast: true }),
+    ]);
+    // Uten organisasjon får assistenten vite hvilke det er.
+    const uten = await verktoy(flere, "sok_kunder", { sok: "kari" });
+    expect(uten.feil).toMatch(/^Tilkoblingen gjelder flere organisasjoner/);
+    expect(uten.feil).toContain(`«Eksempel AS» (org.nr. 123456785), id ${org}`);
+    // Id-en, org.nr. (med mellomrom) eller navnet.
+    for (const organisasjon of [org, org.toUpperCase(), "123 456 785", "eksempel as"])
+      expect((await verktoy(flere, "sok_kunder", { sok: "kari", organisasjon })).kunder).toEqual([expect.objectContaining({ id: kunde })]);
+    expect((await verktoy(flere, "sok_kunder", { organisasjon: org2 })).kunder).toEqual([expect.objectContaining({ id: bergenKunde })]);
+    expect((await verktoy(flere, "hent_kunde", { id: bergenKunde, organisasjon: org })).feil).toBe("Fant ikke kunden");
+    // En organisasjon utenfor tilkoblingen.
+    expect((await verktoy(flere, "sok_kunder", { organisasjon: fremmed })).feil).toMatch(/^Organisasjonen er ikke med i tilkoblingen/);
+    expect((await verktoy(flere, "sok_kunder", { organisasjon: "987654325" })).feil).toMatch(/^Organisasjonen er ikke med i tilkoblingen/);
+    // Kunder og utkast bare der rollen kan lage fakturaer.
+    expect((await verktoy(flere, "lag_kunde", { type: "firma", navn: "Ny AS", organisasjon: org2 })).feil).toMatch(/^Rollen brukeren har i organisasjonen, kan ikke lage kunder/);
+    expect((await verktoy(flere, "lag_fakturautkast", { kunde_id: bergenKunde, linjer: [{ beskrivelse: "X", antall: 1, enhetspris: 1 }], organisasjon: org2 })).feil).toMatch(/^Rollen/);
+
+    // I appen ser brukeren begge, og eieren av den andre bare sin.
+    const id = ((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", eier)).data as any[]).find((t) => t.organisasjoner.length === 2).id;
+    expect((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", annen)).data).toEqual([
+      expect.objectContaining({ id, egen: false, bruker_navn: "Mia Eier", organisasjoner: [{ id: org2, navn: "Bergen Eksempel AS" }] }),
+    ]);
+    // Hun tar organisasjonen sin ut: tilkoblingen virker videre i den andre, uten organisasjon.
+    expect((await kall("POST", `/api/ki-tilkoblinger/tilkoblinger/${id}/trekk`, annen)).status).toBe(200);
+    expect((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", annen)).data).toEqual([]);
+    expect(((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", eier)).data as any[]).find((t) => t.id === id).organisasjoner).toEqual([{ id: org, navn: "Eksempel AS" }]);
+    expect((await verktoy(flere, "list_organisasjoner")).organisasjoner.map((x: any) => x.id)).toEqual([org]);
+    expect((await verktoy(flere, "sok_kunder", { sok: "kari" })).totalt).toBe(1);
+    expect((await verktoy(flere, "sok_kunder", { organisasjon: org2 })).feil).toMatch(/^Organisasjonen er ikke med i tilkoblingen/);
+    expect((await rpc(flere, "tools/list")).data.result.tools.find((v: any) => v.name === "sok_kunder").inputSchema.properties.organisasjon).toBeUndefined();
+    // Revisjonsloggen hennes viser assistenten, og hvem som la til og tok ut.
+    const logg = ((await kall("GET", `/api/org/${org2}/revisjonslogg`, annen)).data as any[]).filter((r) => r.tabell === "oauth_tilkobling_organisasjoner");
+    expect(logg.map((r) => [r.handling, r.ki_navn, r.bruker_epost, r.rad_id])).toEqual(
+      expect.arrayContaining([
+        ["INSERT", "Testassistent", "mcp-eier@server.test", id],
+        ["UPDATE", "Testassistent", "mcp-annen@server.test", id],
+      ]),
+    );
+    // Brukeren kobler fra: tokenet virker ikke lenger.
+    expect((await kall("POST", `/api/ki-tilkoblinger/tilkoblinger/${id}/trekk`, eier)).status).toBe(200);
+    expect((await rpc(flere, "ping")).status).toBe(401);
   });
 
   // --- Tilgangen endres -------------------------------------------------------
