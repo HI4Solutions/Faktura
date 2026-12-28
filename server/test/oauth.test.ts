@@ -117,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
       expect(r.data).toEqual({
         resource: `${base()}/api/mcp`,
         authorization_servers: [base()],
-        scopes_supported: ["faktura:les", "faktura:utkast", "rapporter:les"],
+        scopes_supported: ["faktura:les", "faktura:utkast", "faktura:send", "rapporter:les"],
         bearer_methods_supported: ["header"],
         resource_name: "Admin Konsoll",
       });
@@ -207,13 +207,14 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
       mfa: true,
       krever_mfa: false,
     });
-    expect(r.data.organisasjoner).toEqual([{ id: org, navn: "KI Leverandør AS", orgnr: "923609016", rolle: "eier", kan_skrive: true }]);
-    // Regnskapsføreren kan lese, men ikke lage fakturaer.
+    expect(r.data.organisasjoner).toEqual([{ id: org, navn: "KI Leverandør AS", orgnr: "923609016", rolle: "eier", kan_skrive: true, kan_sende: true }]);
+    // Regnskapsføreren kan lese, men ikke lage eller sende fakturaer.
     const rf = await kall("GET", `/api/ki-tilkoblinger/foresporsel?${new URLSearchParams(standard(pkce().utfordring))}`, regnskap);
-    expect(rf.data.organisasjoner).toEqual([expect.objectContaining({ id: org, rolle: "regnskap", kan_skrive: false })]);
-    // Ba den bare om lesing, tilbys bare lesing; uten scope tilbys alt.
+    expect(rf.data.organisasjoner).toEqual([expect.objectContaining({ id: org, rolle: "regnskap", kan_skrive: false, kan_sende: false })]);
+    // Ba den bare om lesing, tilbys bare lesing; uten scope tilbys alt; å sende tilbys med å lage utkast.
     expect((await foresporsel(standard(pkce().utfordring, { scope: "faktura:les" }))).data.tilganger).toEqual(["faktura:les"]);
-    expect((await foresporsel(standard(pkce().utfordring, { scope: "" }))).data.tilganger).toEqual(["faktura:les", "faktura:utkast", "rapporter:les"]);
+    expect((await foresporsel(standard(pkce().utfordring, { scope: "" }))).data.tilganger).toEqual(["faktura:les", "faktura:utkast", "faktura:send", "rapporter:les"]);
+    expect((await foresporsel(standard(pkce().utfordring, { scope: "faktura:send" }))).data.tilganger).toEqual(["faktura:les", "faktura:utkast", "faktura:send"]);
     expect((await foresporsel(standard(pkce().utfordring, { scope: "openid rapporter:les" }))).data.tilganger).toEqual(["faktura:les", "rapporter:les"]);
     // Et program på maskinen.
     const lokal = (await registrer({ client_name: "Claude Code", redirect_uris: ["http://localhost:33418/callback"], token_endpoint_auth_method: "none" })).data.client_id;
@@ -302,10 +303,19 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     expect(await slaOppTilgangstoken(t.data.access_token)).toBeUndefined();
   });
 
-  it("brukeren kan ikke gi tilganger assistenten ikke ba om", async () => {
+  it("brukeren kan ikke gi tilganger assistenten ikke ba om, og å sende krever å lage utkast", async () => {
     const p = pkce();
     const g = await godkjenn(eier, standard(p.utfordring, { scope: "faktura:les" }), ["faktura:les", "faktura:utkast", "rapporter:les"]);
     expect((await bytt(g.adresse!.searchParams.get("code")!, p.verifikator)).data.scope).toBe("faktura:les");
+    const send = { scope: "faktura:les faktura:utkast faktura:send" };
+    const p2 = pkce();
+    const uten = await godkjenn(eier, standard(p2.utfordring, send), ["faktura:les", "faktura:send"]);
+    expect((await bytt(uten.adresse!.searchParams.get("code")!, p2.verifikator)).data.scope).toBe("faktura:les");
+    const p3 = pkce();
+    const med = await godkjenn(eier, standard(p3.utfordring, send), ["faktura:les", "faktura:utkast", "faktura:send"]);
+    expect((await bytt(med.adresse!.searchParams.get("code")!, p3.verifikator)).data.scope).toBe("faktura:les faktura:send faktura:utkast");
+    // Regnskapsføreren kan ikke sende fakturaer, og får ikke tilgangen til det.
+    expect((await godkjenn(regnskap, standard(pkce().utfordring, send), ["faktura:les", "faktura:utkast", "faktura:send"])).status).toBe(403);
   });
 
   it("fornyelsestokenet byttes hver gang, og et som brukes igjen, kobler fra", async () => {

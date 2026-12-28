@@ -23,8 +23,9 @@ import { ApiFeil } from "./feil.js";
 // Tilgangene, tokenene og adressene
 // ---------------------------------------------------------------------------
 
-// faktura:les gis alltid; de andre velger brukeren på samtykkesiden.
-export const TILGANGER = ["faktura:les", "faktura:utkast", "rapporter:les"] as const;
+// faktura:les gis alltid; de andre velger brukeren på samtykkesiden. faktura:send (sende fakturaer,
+// kreditnotaer og påminnelser, gjentakende fakturaer og betalinger) krever faktura:utkast.
+export const TILGANGER = ["faktura:les", "faktura:utkast", "faktura:send", "rapporter:les"] as const;
 export type Tilgang = (typeof TILGANGER)[number];
 const erTilgang = (t: string): t is Tilgang => (TILGANGER as readonly string[]).includes(t);
 
@@ -450,8 +451,10 @@ async function sjekkForesporsel(q: Foresporsel): Promise<Sjekket> {
     if (!r) return tilbake("invalid_target", "Unknown resource", "Assistenten ba om tilgang til en ukjent adresse.");
     ressurs = r;
   }
-  // Uten scope tilbys alle tilgangene; ellers de den ba om (og alltid lesing).
+  // Uten scope tilbys alle tilgangene; ellers de den ba om (og alltid lesing, og å lage utkast når den
+  // ber om å sende).
   const onsket = (q.scope ?? "").split(/\s+/).filter(erTilgang);
+  if (onsket.includes("faktura:send")) onsket.push("faktura:utkast");
   const tilbud = q.scope?.trim() ? TILGANGER.filter((t) => t === "faktura:les" || onsket.includes(t)) : [...TILGANGER];
   return { ok: true, klientId: q.client_id, klient, tilbakeadresse: a, tilbud, ressurs, utfordring: q.code_challenge, state: q.state };
 }
@@ -469,7 +472,7 @@ export function kiTilkoblinger() {
   const bruker = (c: Context) => c.get("bruker");
 
   // Samtykkesiden: hvem som ber om tilgang, hvor brukeren sendes etterpå, og organisasjonene brukeren
-  // kan koble til (der brukeren kan lese og Faktura er slått på), med om rollen kan lage fakturaer.
+  // kan koble til (der brukeren kan lese og Faktura er slått på), med om rollen kan lage og sende fakturaer.
   app.get("/foresporsel", async (c) => {
     const s = await sjekkForesporsel(foresporselSkjema.parse(c.req.query()));
     c.header("cache-control", "no-store");
@@ -477,7 +480,7 @@ export function kiTilkoblinger() {
     const organisasjoner = await somBruker(bruker(c).id, (db) =>
       alle(
         db,
-        `select o.id, o.navn, o.orgnr, o.rolle, faktura.kan(o.id, 'skriv') as kan_skrive
+        `select o.id, o.navn, o.orgnr, o.rolle, faktura.kan(o.id, 'skriv') as kan_skrive, faktura.kan(o.id, 'utsted') as kan_sende
            from faktura.mine_organisasjoner o
           where faktura.kan(o.id, 'les') and faktura.har_funksjon(o.id, 'faktura')
           order by o.navn`,
@@ -501,7 +504,9 @@ export function kiTilkoblinger() {
     const b = godkjennSkjema.parse(await c.req.json().catch(() => ({})));
     const s = await sjekkForesporsel(b);
     if (!s.ok) throw new ApiFeil(400, s.feil);
-    const tilganger = TILGANGER.filter((t) => t === "faktura:les" || (b.tilganger.includes(t) && s.tilbud.includes(t)));
+    // Å sende krever å lage utkast: uten den er sendingen ikke med (oauth_lag_kode sier det samme).
+    const valgt = (t: Tilgang) => b.tilganger.includes(t) && s.tilbud.includes(t);
+    const tilganger = TILGANGER.filter((t) => t === "faktura:les" || (valgt(t) && (t !== "faktura:send" || valgt("faktura:utkast"))));
     const kode = tilfeldig("akc_");
     await somBruker(bruker(c).id, (db) =>
       db.query("select faktura.oauth_lag_kode($1, $2, $3::uuid[], $4, $5, $6, $7)", [

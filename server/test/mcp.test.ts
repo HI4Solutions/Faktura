@@ -1,13 +1,15 @@
 // KI-assistentene (MCP, mcp.ts): uten token får assistenten veien til OAuth; med token svarer
 // endepunktet på JSON-RPC (initialize, ping, tools/list og tools/call), med verktøyene tilgangene gir,
 // som brukeren som koblet til og bare i organisasjonene tilkoblingen gjelder (argumentet organisasjon
-// når den gjelder flere). Utkastene sendes ikke, og revisjonsloggen viser hvilken assistent som gjorde
-// endringen.
+// når den gjelder flere). Uten faktura:send sendes ingenting; med den utsteder og sender assistenten
+// fakturaer, kreditnotaer og påminnelser (via køen), lager gjentakende fakturaer og registrerer
+// betalinger. Revisjonsloggen viser hvilken assistent som gjorde endringen.
 import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { config } from "../src/config.js";
 import { lagApi } from "../src/api.js";
 import { VERKTOY, VERSJONER, mcpRuter } from "../src/mcp.js";
+import { settEhfOppslag } from "../src/peppol.js";
 import { settLokalOppgavekjorer, type Oppgave } from "../src/tjenester.js";
 
 const c = config as any;
@@ -22,8 +24,28 @@ describe("verktøyene", () => {
     }
     expect(VERKTOY.filter((v) => !v.leser).map((v) => [v.navn, v.tilgang])).toEqual([
       ["lag_kunde", "faktura:utkast"],
+      ["endre_kunde", "faktura:utkast"],
+      ["lag_produkt", "faktura:utkast"],
+      ["endre_produkt", "faktura:utkast"],
       ["lag_fakturautkast", "faktura:utkast"],
+      ["endre_fakturautkast", "faktura:utkast"],
+      ["slett_fakturautkast", "faktura:utkast"],
+      ["send_faktura", "faktura:send"],
+      ["krediter_faktura", "faktura:send"],
+      ["send_paaminnelse", "faktura:send"],
+      ["registrer_betaling", "faktura:send"],
+      ["lag_gjentakende_faktura", "faktura:send"],
+      ["endre_gjentakende_faktura", "faktura:send"],
     ]);
+    // Alt som når kundene, er merket slik; det som bare leser, krever ikke mer enn lesing.
+    expect(VERKTOY.filter((v) => v.merke?.ytre).map((v) => v.navn)).toEqual([
+      "send_faktura",
+      "krediter_faktura",
+      "send_paaminnelse",
+      "lag_gjentakende_faktura",
+      "endre_gjentakende_faktura",
+    ]);
+    expect(VERKTOY.filter((v) => v.leser).every((v) => v.tilgang === "faktura:les" || v.tilgang === "rapporter:les")).toBe(true);
   });
 
   it("svarer 401 uten token, og 405 på GET", async () => {
@@ -203,7 +225,8 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     const lese = await navn(les);
     expect(lese).toContain("sok_fakturaer");
     expect(lese).not.toContain("lag_fakturautkast");
-    expect(await navn(alt)).toEqual(VERKTOY.map((v) => v.navn));
+    // Uten faktura:send er sendeverktøyene ikke med.
+    expect(await navn(alt)).toEqual(VERKTOY.filter((v) => v.tilgang !== "faktura:send").map((v) => v.navn));
     const verktoyene = (await rpc(alt, "tools/list")).data.result.tools as any[];
     const utkast = verktoyene.find((v) => v.name === "lag_fakturautkast");
     expect(utkast.inputSchema).toMatchObject({ type: "object", required: ["kunde_id", "linjer"] });
@@ -289,7 +312,8 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
   // --- Utkastene --------------------------------------------------------------
 
   it("lager kunder og utkast med faktura:utkast, men sender ingenting", async () => {
-    expect((await verktoy(les, "lag_kunde", { type: "firma", navn: "Ny Kunde AS" })).feil).toMatch(/^Tilkoblingen har ikke tilgang til å lage fakturautkast og kunder/);
+    expect((await verktoy(les, "lag_kunde", { type: "firma", navn: "Ny Kunde AS" })).feil).toMatch(/^Tilkoblingen har ikke tilgang til å lage og endre kunder, produkter og fakturautkast/);
+    expect((await verktoy(alt, "send_faktura", { fakturanummer: 1 })).feil).toMatch(/^Tilkoblingen har ikke tilgang til å sende fakturaer/);
     const ny = await verktoy(alt, "lag_kunde", { type: "person", navn: "Ola Nordmann", epost: "ola@example.com", postnr: "0150", poststed: "Oslo" });
     expect(ny).toMatchObject({ ny: true, kunde: { navn: "Ola Nordmann", type: "person", kundenummer: 10002 } });
     // Samme kunde en gang til: den som finnes, kommer tilbake.
@@ -420,5 +444,362 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP-endepunktet", () => {
     } finally {
       c.adminEposter = forrige;
     }
+  });
+
+  // --- Sendingen (faktura:send) -------------------------------------------------
+  // Til slutt: fakturaene som sendes her, endrer tallene testene over sjekker.
+
+  describe("med tilgangen til å sende", () => {
+    let sende: string;
+    let sendeKunde: string;
+    let aarsavgift: string;
+    let sendt: string; // utstedt og sendt av assistenten
+    let forfalt: string; // utstedt med forfall for 16 dager siden
+    const idag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
+    const dag = (n: number) => {
+      const d = new Date(`${idag}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const nye = (fra: number) => ko.slice(fra) as any[];
+    const admin = "Bearer test:uid-mcp-admin:mcp-admin@server.test:mfa";
+    const funksjoner = async (endring: Record<string, boolean>) => {
+      const forrige = c.adminEposter;
+      c.adminEposter = ["mcp-admin@server.test"];
+      try {
+        expect((await kall("PUT", `/api/admin/organisasjoner/${org}/funksjoner`, admin, endring)).status).toBe(200);
+      } finally {
+        c.adminEposter = forrige;
+      }
+    };
+
+    beforeAll(async () => {
+      sende = await kobleTil(klient, ["faktura:les", "faktura:utkast", "faktura:send"]);
+    });
+
+    it("tilgangen gis bare sammen med å lage utkast, og instruksjonene sier hva sendingen betyr", async () => {
+      // Uten faktura:utkast blir sendingen ikke med.
+      const uten = await kobleTil(klient, ["faktura:les", "faktura:send"]);
+      expect((await verktoy(uten, "list_organisasjoner")).tilkoblingens_tilganger).toEqual(["faktura:les"]);
+      const o = await verktoy(sende, "list_organisasjoner");
+      expect(o.tilkoblingens_tilganger).toEqual(["faktura:les", "faktura:send", "faktura:utkast"]);
+      expect(o.organisasjoner).toEqual([expect.objectContaining({ id: org, kan_lage_utkast: true, kan_sende: true })]);
+      expect((await verktoy(alt, "list_organisasjoner")).organisasjoner[0].kan_sende).toBe(false);
+
+      const init = (await rpc(sende, "initialize", { protocolVersion: "2025-06-18" })).data.result.instructions as string;
+      expect(init).toContain(
+        "Tilkoblingen kan: lese fakturaene; lage og endre kunder, produkter og fakturautkast; sende fakturaer, kreditnotaer og påminnelser til kundene, lage gjentakende fakturaer og registrere betalinger.",
+      );
+      expect(init).toContain("send det med send_faktura bare når brukeren har sagt ja");
+      expect(init).toContain("høyst 100 ganger i døgnet");
+      expect(init).not.toContain("Ingenting sendes til kunder herfra");
+
+      const verktoyene = (await rpc(sende, "tools/list")).data.result.tools as any[];
+      expect(verktoyene.map((v) => v.name)).toEqual(VERKTOY.map((v) => v.navn));
+      const merke = (navn: string) => verktoyene.find((v) => v.name === navn).annotations;
+      expect(merke("send_faktura")).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+      expect(merke("lag_produkt")).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+      expect(merke("slett_fakturautkast")).toMatchObject({ destructiveHint: true, openWorldHint: false });
+      expect(merke("registrer_betaling")).toMatchObject({ destructiveHint: false, idempotentHint: false, openWorldHint: false });
+      expect(merke("list_gjentakende_fakturaer")).toMatchObject({ readOnlyHint: true, idempotentHint: true });
+    });
+
+    it("produktene og kundene lages én gang og endres, og EHF sjekkes med org.nr.", async () => {
+      const a = await verktoy(sende, "lag_produkt", { navn: "Årsavgift", varenummer: "A-1", enhetspris: 2000, enhet: "år" });
+      expect(a).toMatchObject({
+        ny: true,
+        produkt: { navn: "Årsavgift", varenummer: "A-1", enhetspris: 2000, enhet: "år", mva_sats: 25, aktiv: true },
+        lenke: `${config.appUrl}/produkter?org=${org}`,
+      });
+      aarsavgift = a.produkt.id;
+      // Samme varenummer (eller samme navn uten varenummer): det som finnes.
+      expect(await verktoy(sende, "lag_produkt", { navn: "Noe annet", varenummer: "a-1" })).toMatchObject({ ny: false, produkt: { id: aarsavgift } });
+      expect(await verktoy(sende, "lag_produkt", { navn: "konsulenttime" })).toMatchObject({ ny: false, produkt: { id: produkt } });
+      // Uten pris: variabel pris, som oppgis på fakturaen.
+      const reise = await verktoy(sende, "lag_produkt", { navn: "Reise", enhet: "km", mva_sats: 0 });
+      expect(reise.produkt).toMatchObject({ enhetspris: null, mva_sats: 0, enhet: "km" });
+      expect((await verktoy(sende, "lag_fakturautkast", { kunde_id: kunde, linjer: [{ produkt_id: reise.produkt.id, antall: 1 }] })).feil).toBe(
+        "Linje 1 mangler enhetspris (produktet har variabel pris)",
+      );
+      expect((await verktoy(sende, "endre_produkt", { id: aarsavgift, enhetspris: 2500 })).produkt).toMatchObject({ id: aarsavgift, navn: "Årsavgift", enhetspris: 2500 });
+      expect((await verktoy(sende, "endre_produkt", { id: reise.produkt.id, aktiv: false, beskrivelse: null })).produkt).toMatchObject({ aktiv: false, beskrivelse: null });
+      expect((await verktoy(sende, "endre_produkt", { id: aarsavgift })).feil).toBe("Ingen felt å endre");
+      expect((await verktoy(sende, "endre_produkt", { id: kunde, navn: "X" })).feil).toBe("Fant ikke produktet");
+
+      // Kan kunden ta imot EHF? Det slås opp med en gang kunden lagres med (nytt) org.nr.
+      settEhfOppslag(async (nr) => nr === "315900034");
+      try {
+        const k = await verktoy(sende, "lag_kunde", { type: "firma", navn: "Mottaker AS", orgnr: "315900034", epost: "regning@mottaker.no" });
+        expect(k).toMatchObject({ ny: true, kunde: { navn: "Mottaker AS", orgnr: "315900034", kan_motta_ehf: true, aktiv: true, land: "NO" } });
+        sendeKunde = k.kunde.id;
+        expect((await verktoy(sende, "endre_kunde", { id: sendeKunde, orgnr: "315900042" })).kunde).toMatchObject({ orgnr: "315900042", kan_motta_ehf: false });
+        expect((await verktoy(sende, "endre_kunde", { id: sendeKunde, orgnr: "315900034" })).kunde.kan_motta_ehf).toBe(true);
+        // Uten org.nr. får kunden ikke EHF.
+        expect((await verktoy(sende, "endre_kunde", { id: sendeKunde, orgnr: null })).kunde).toMatchObject({ orgnr: null, kan_motta_ehf: false });
+      } finally {
+        settEhfOppslag(undefined);
+      }
+      const e = await verktoy(sende, "endre_kunde", { id: sendeKunde, telefon: "+47 22 00 00 00", epost: null, deres_referanse: "Kari Nordmann" });
+      expect(e).toMatchObject({
+        kunde: { navn: "Mottaker AS", epost: null, telefon: "+47 22 00 00 00", deres_referanse: "Kari Nordmann" },
+        lenke: `${config.appUrl}/kunder?org=${org}`,
+      });
+      expect((await verktoy(sende, "endre_kunde", { id: sendeKunde })).feil).toBe("Ingen felt å endre");
+      expect((await verktoy(sende, "endre_kunde", { id: fremmedKunde, navn: "X" })).feil).toBe("Fant ikke kunden");
+      expect((await verktoy(sende, "endre_kunde", { id: sendeKunde, epost: "ikke-epost" })).feil).toMatch(/^Ugyldige argumenter: epost/);
+    });
+
+    it("utkastene endres og slettes, men bare så lenge de er utkast", async () => {
+      const u = await verktoy(sende, "lag_fakturautkast", { kunde_id: sendeKunde, linjer: [{ beskrivelse: "Oppstart", antall: 1, enhetspris: 1000 }], fakturagebyr: true });
+      expect(u.melding).toContain("send det med send_faktura når brukeren sier ja");
+      // 1 000 og gebyret på 8, med 25 % mva.
+      expect(u.sum_inkl_mva).toBe(1260);
+      // Nye linjer: gebyret står som før.
+      const e = await verktoy(sende, "endre_fakturautkast", { id: u.id, linjer: [{ produkt_id: aarsavgift, antall: 1 }], deres_referanse: "Avtale 7" });
+      expect(e).toMatchObject({ antall_linjer: 2, faktura: { id: u.id, status: "utkast", sum_inkl_mva: 3135 }, lenke: `${config.appUrl}/fakturaer/${u.id}?org=${org}` });
+      // Uten gebyret; linjene står.
+      expect(await verktoy(sende, "endre_fakturautkast", { id: u.id, fakturagebyr: false })).toMatchObject({ antall_linjer: 1, faktura: { sum_inkl_mva: 3125 } });
+      expect((await kall("GET", `/api/org/${org}/fakturaer/${u.id}`, eier)).data).toMatchObject({
+        deres_referanse: "Avtale 7",
+        linjer: [expect.objectContaining({ produkt_id: aarsavgift, beskrivelse: "Årsavgift", enhetspris: 2500 })],
+      });
+      expect((await verktoy(sende, "endre_fakturautkast", { id: u.id, fakturadato: dag(10), forfallsdato: dag(5) })).feil).toBe("Forfallsdatoen kan ikke være før fakturadatoen");
+      expect((await verktoy(sende, "endre_fakturautkast", { id: u.id })).feil).toBe("Ingen felt å endre");
+      expect((await verktoy(sende, "endre_fakturautkast", { id: u.id, kunde_id: fremmedKunde })).feil).toMatch(/^Fant ikke kunden/);
+      expect((await verktoy(sende, "endre_fakturautkast", { id: faktura, kommentar: "X" })).feil).toBe("Bare utkast kan endres. En sendt faktura rettes med en kreditnota (krediter_faktura).");
+      sendt = u.id;
+
+      // Et utkast som ikke trengs, slettes.
+      const x = await verktoy(sende, "lag_fakturautkast", { kunde_id: kunde, linjer: [{ beskrivelse: "Feil", antall: 1, enhetspris: 1 }] });
+      expect(await verktoy(sende, "slett_fakturautkast", { id: x.id })).toMatchObject({ slettet: true, id: x.id, kunde: "Kari Nordmann AS" });
+      expect((await verktoy(sende, "hent_faktura", { id: x.id })).feil).toBe("Fant ikke fakturaen");
+      expect((await verktoy(sende, "slett_fakturautkast", { id: x.id })).feil).toBe("Fant ikke fakturaen");
+      expect((await verktoy(sende, "slett_fakturautkast", { id: faktura })).feil).toBe("Bare utkast kan slettes. En sendt faktura krediteres (krediter_faktura).");
+    });
+
+    it("send_faktura utsteder og sender, og sender på nytt bare når det er bedt om", async () => {
+      const f0 = ko.length;
+      // Uten e-post og EHF kommer fakturaen ikke fram: den sendes ikke.
+      expect((await verktoy(sende, "send_faktura", { id: sendt })).feil).toBe(
+        "Mottaker AS har ingen e-postadresse og kan ikke ta imot EHF, så fakturaen ville ikke kommet fram. Legg inn e-postadressen med endre_kunde, og send igjen.",
+      );
+      expect((await verktoy(sende, "hent_faktura", { id: sendt })).status).toBe("utkast");
+      await verktoy(sende, "endre_kunde", { id: sendeKunde, epost: "regning@mottaker.no" });
+
+      const s = await verktoy(sende, "send_faktura", { id: sendt });
+      expect(s).toMatchObject({
+        faktura: { id: sendt, type: "faktura", status: "utstedt", fakturanummer: 2, kunde_navn: "Mottaker AS", fakturadato: idag, sum_inkl_mva: 3125, utestaende: 3125 },
+        sendt_paa_nytt: false,
+        sendes_som: "epost",
+        til: "regning@mottaker.no",
+        lagt_i_ko: true,
+        lenke: `${config.appUrl}/fakturaer/${sendt}?org=${org}`,
+        melding: "Fakturaen 2 sendes på e-post til regning@mottaker.no nå.",
+      });
+      // Den første utsendingen har fakturaens id: workeren sender den bare én gang.
+      expect(nye(f0)).toEqual([{ type: "send-faktura", faktura_id: sendt, send_epost: true, oppgave_id: sendt }]);
+
+      // Allerede sendt: bare på nytt når det er bedt om, og ikke rett etter.
+      expect((await verktoy(sende, "send_faktura", { fakturanummer: 2 })).feil).toBe(
+        "Fakturaen er allerede sendt (fakturanummer 2). Skal den sendes på nytt, spør brukeren og kall send_faktura med send_paa_nytt: true.",
+      );
+      expect((await verktoy(sende, "send_faktura", { fakturanummer: 2, send_paa_nytt: true })).feil).toBe(
+        "Fakturaen ble sendt for 1 minutt siden. Skal den likevel sendes igjen nå, spør brukeren og kall send_faktura med likevel: true.",
+      );
+      const p = await verktoy(sende, "send_faktura", { fakturanummer: 2, send_paa_nytt: true, likevel: true });
+      expect(p).toMatchObject({ sendt_paa_nytt: true, sendes_som: "epost", til: "regning@mottaker.no", lagt_i_ko: true });
+      expect(nye(f0).slice(1)).toEqual([{ type: "send-faktura", faktura_id: sendt, send_epost: true, ehf: true, oppgave_id: expect.any(String) }]);
+      expect(nye(f0)[1].oppgave_id).not.toBe(sendt);
+
+      // Revisjonsloggen viser at det var assistenten som utstedte den.
+      const tilkobling = ((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", eier)).data as any[]).find((t) => t.tilganger.includes("faktura:send")).id;
+      const logg = (await kall("GET", `/api/org/${org}/revisjonslogg`, eier)).data as any[];
+      expect(logg.some((r) => r.tabell === "fakturaer" && r.rad_id === sendt && r.handling === "UPDATE" && r.mcp_tilkobling === tilkobling)).toBe(true);
+    });
+
+    it("krediter_faktura lager kreditnotaen og sender den", async () => {
+      const f0 = ko.length;
+      const utkast = await verktoy(sende, "lag_fakturautkast", { kunde_id: kunde, linjer: [{ beskrivelse: "X", antall: 1, enhetspris: 1 }] });
+      expect((await verktoy(sende, "krediter_faktura", { id: utkast.id })).feil).toBe(
+        "Fakturaen er ikke sendt: et utkast endres (endre_fakturautkast) eller slettes (slett_fakturautkast).",
+      );
+      await verktoy(sende, "slett_fakturautkast", { id: utkast.id });
+
+      const linje = (await verktoy(sende, "hent_faktura", { id: sendt })).linjer[0];
+      expect(linje).toMatchObject({ id: expect.any(String), produkt_id: aarsavgift, beskrivelse: "Årsavgift", antall: 1 });
+      // 0,4 av årsavgiften: 1 000 + 25 %.
+      const k = await verktoy(sende, "krediter_faktura", { id: sendt, linjer: [{ linje_id: linje.id, antall: 0.4 }] });
+      expect(k).toMatchObject({
+        kreditnota: { type: "kreditnota", status: "utstedt", fakturanummer: 3, kunde_navn: "Mottaker AS", sum_inkl_mva: -1250 },
+        faktura: { id: sendt, status: "utstedt", kreditert_belop: 1250, utestaende: 1875 },
+        sendes_som: "epost",
+        til: "regning@mottaker.no",
+        lagt_i_ko: true,
+        melding: "Kreditnotaen 3 er laget og sendes på e-post til regning@mottaker.no nå.",
+      });
+      expect(nye(f0)).toEqual([{ type: "send-faktura", faktura_id: k.kreditnota.id, send_epost: true, oppgave_id: k.kreditnota.id }]);
+      // En gang til med en gang er trolig et nytt forsøk.
+      expect((await verktoy(sende, "krediter_faktura", { id: sendt })).feil).toBe(
+        "Det ble laget en kreditnota for fakturaen for 1 minutt siden. Skal det krediteres mer, spør brukeren og kall krediter_faktura med likevel: true.",
+      );
+      const rest = await verktoy(sende, "krediter_faktura", { id: sendt, likevel: true });
+      expect(rest.faktura).toMatchObject({ status: "kreditert", kreditert_belop: 3125 });
+      expect((await verktoy(sende, "krediter_faktura", { id: sendt, likevel: true })).feil).toBe("Fakturaen er allerede kreditert i sin helhet");
+      expect((await verktoy(sende, "krediter_faktura", { id: k.kreditnota.id })).feil).toBe("En kreditnota kan ikke krediteres");
+    });
+
+    it("send_paaminnelse purrer en forfalt faktura på e-post", async () => {
+      const u = await verktoy(sende, "lag_fakturautkast", { kunde_id: kunde, linjer: [{ produkt_id: produkt, antall: 1 }], fakturadato: dag(-30), forfallsdato: dag(-16) });
+      const s = await verktoy(sende, "send_faktura", { id: u.id });
+      expect(s.faktura).toMatchObject({ status: "utstedt", fakturadato: dag(-30), forfallsdato: dag(-16), sum_inkl_mva: 1250 });
+      expect(s.til).toBe("faktura@kunde.no");
+      forfalt = u.id;
+      expect((await verktoy(sende, "sok_fakturaer", { forfalt: true })).fakturaer.map((f: any) => f.id)).toEqual([forfalt]);
+      expect((await verktoy(sende, "send_paaminnelse", { fakturanummer: 1 })).feil).toBe("Fakturaen har ikke forfalt ennå");
+
+      const f0 = ko.length;
+      const p = await verktoy(sende, "send_paaminnelse", { id: forfalt });
+      expect(p).toMatchObject({
+        faktura: { id: forfalt, kunde_navn: "Kari Nordmann AS" },
+        purring: { nummer: 1, type: "paaminnelse", utestaende: 1250 },
+        til: "faktura@kunde.no",
+        lagt_i_ko: true,
+        lenke: `${config.appUrl}/fakturaer/${forfalt}?org=${org}`,
+      });
+      expect(p.melding).toBe(`Påminnelsen for faktura ${s.faktura.fakturanummer} sendes på e-post til faktura@kunde.no nå, med ny frist ${p.purring.ny_frist}.`);
+      expect(nye(f0)).toEqual([{ type: "send-purring", purring_id: p.purring.id, oppgave_id: p.purring.id }]);
+      // Fristen i påminnelsen er ikke ute: ingen ny ennå, og ikke inkassovarsel.
+      expect((await verktoy(sende, "send_paaminnelse", { id: forfalt })).feil).toMatch(/^Fristen i forrige purring \(\d{2}\.\d{2}\.\d{4}\) er ikke ute ennå$/);
+      expect((await verktoy(sende, "send_paaminnelse", { id: forfalt, type: "inkassovarsel" })).feil).toMatch(/^Fristen i forrige purring/);
+      expect(ko.length).toBe(f0 + 1);
+    });
+
+    it("registrer_betaling: betalingen, den samme to ganger, for mye og alt betalt", async () => {
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 0 })).feil).toMatch(/^Ugyldige argumenter: belop: Beløpet kan ikke være 0/);
+      expect(await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 250 })).toMatchObject({
+        faktura: { id: forfalt, status: "utstedt", betalt_belop: 250, utestaende: 1000 },
+        melding: "Betalingen er registrert. 1000 kr står igjen.",
+      });
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 250 })).feil).toBe(
+        "En betaling på samme beløp og dato ble registrert for 1 minutt siden. Er dette en betaling til, spør brukeren og kall registrer_betaling med likevel: true.",
+      );
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 250, likevel: true })).faktura.betalt_belop).toBe(500);
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 750, dato: dag(-1), notat: "Resten kontant" })).melding).toBe(
+        "Betalingen er registrert, og fakturaen er betalt.",
+      );
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 50 })).melding).toBe("Betalingen er registrert. Kunden har betalt 50 kr for mye.");
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: -50 })).faktura).toMatchObject({ status: "betalt", betalt_belop: 1250 });
+      expect((await verktoy(sende, "registrer_betaling", { id: forfalt, belop: 1, dato: dag(1) })).feil).toBe("Betalingsdatoen kan ikke være fram i tid");
+      const f = await verktoy(sende, "hent_faktura", { id: forfalt });
+      expect(f.betalinger.map((b: any) => b.belop)).toEqual([750, 250, 250, 50, -50]);
+      // Notatet står i appen.
+      const iAppen = (await kall("GET", `/api/org/${org}/fakturaer/${forfalt}`, eier)).data;
+      expect(iAppen.betalinger.map((b: any) => b.notat)).toEqual(expect.arrayContaining(["Resten kontant", "Registrert av KI-assistenten «Testassistent»."]));
+
+      const u = await verktoy(sende, "lag_fakturautkast", { kunde_id: kunde, linjer: [{ beskrivelse: "X", antall: 1, enhetspris: 1 }] });
+      expect((await verktoy(sende, "registrer_betaling", { id: u.id, belop: 1 })).feil).toBe("Fakturaen er ikke sendt ennå");
+      await verktoy(sende, "slett_fakturautkast", { id: u.id });
+    });
+
+    it("gjentakende fakturaer lages én gang, listes, stoppes og startes igjen", async () => {
+      const f0 = ko.length;
+      expect((await verktoy(sende, "list_gjentakende_fakturaer")).totalt).toBe(0);
+      const inn = { kunde_id: sendeKunde, linjer: [{ produkt_id: aarsavgift, antall: 1 }], intervall: "aar", forste_forfall: dag(30), deres_referanse: "Avtale 7" };
+      const g = await verktoy(sende, "lag_gjentakende_faktura", inn);
+      expect(g).toMatchObject({
+        ny: true,
+        gjentakende_faktura: {
+          kunde_id: sendeKunde,
+          kunde_navn: "Mottaker AS",
+          intervall: "aar",
+          forfall_dag: Number(dag(30).slice(8)),
+          neste_forfall: dag(30),
+          neste_sending: dag(16),
+          send_dager_foer: 14,
+          slutt_dato: null,
+          aktiv: true,
+          sum_eks_mva: 2500,
+          deres_referanse: "Avtale 7",
+        },
+        lenke: `${config.appUrl}/gjentakende?org=${org}`,
+        melding: `Den første fakturaen sendes ${dag(16)} med forfall ${dag(30)}. Den kan stoppes med endre_gjentakende_faktura (aktiv: false) eller i Admin Konsoll.`,
+      });
+      expect(g.gjentakende_faktura.linjer).toEqual([expect.objectContaining({ produkt_id: aarsavgift, beskrivelse: "Årsavgift", antall: 1, enhetspris: 2500, mva_sats: 25 })]);
+      const id = g.gjentakende_faktura.id;
+      // Det samme en gang til: den som finnes.
+      expect(await verktoy(sende, "lag_gjentakende_faktura", inn)).toMatchObject({ ny: false, gjentakende_faktura: { id } });
+      expect((await verktoy(sende, "lag_gjentakende_faktura", { ...inn, forste_forfall: dag(-1) })).feil).toBe("Det første forfallet kan ikke være før i dag");
+      expect((await verktoy(sende, "lag_gjentakende_faktura", { ...inn, slutt_dato: dag(10) })).feil).toBe("Sluttdatoen kan ikke være før det første forfallet");
+      expect(await verktoy(sende, "list_gjentakende_fakturaer")).toMatchObject({ totalt: 1, gjentakende_fakturaer: [{ id, sum_eks_mva: 2500 }] });
+
+      // Stoppes, og startes igjen med nytt forfall og nye linjer.
+      expect(await verktoy(sende, "endre_gjentakende_faktura", { id, aktiv: false })).toMatchObject({
+        gjentakende_faktura: { id, aktiv: false },
+        melding: "Den gjentakende fakturaen er stoppet; ingen flere fakturaer sendes.",
+      });
+      expect((await verktoy(sende, "list_gjentakende_fakturaer")).totalt).toBe(0);
+      expect((await verktoy(sende, "list_gjentakende_fakturaer", { bare_aktive: false })).totalt).toBe(1);
+      const ny = await verktoy(sende, "endre_gjentakende_faktura", { id, aktiv: true, neste_forfall: dag(45), send_dager_foer: 10, linjer: [{ produkt_id: aarsavgift, antall: 2 }] });
+      expect(ny).toMatchObject({
+        gjentakende_faktura: { aktiv: true, neste_forfall: dag(45), neste_sending: dag(35), forfall_dag: Number(dag(45).slice(8)), sum_eks_mva: 5000 },
+        melding: `Den neste fakturaen sendes ${dag(35)} med forfall ${dag(45)}.`,
+      });
+      expect((await verktoy(sende, "endre_gjentakende_faktura", { id, neste_forfall: dag(-2) })).feil).toBe("Det neste forfallet kan ikke være før i dag");
+      expect((await verktoy(sende, "endre_gjentakende_faktura", { id })).feil).toBe("Ingen felt å endre");
+      expect((await verktoy(sende, "endre_gjentakende_faktura", { id: kunde, aktiv: false })).feil).toMatch(/^Fant ikke den gjentakende fakturaen/);
+      // I appen; ingenting er sendt ennå (workeren lager fakturaene).
+      expect((await kall("GET", `/api/org/${org}/gjentakelser`, eier)).data).toEqual([expect.objectContaining({ id, kunde_navn: "Mottaker AS", intervall: "aar", aktiv: true })]);
+      expect(ko.length).toBe(f0);
+
+      // Funksjonen slått av for organisasjonen: verktøyene sier fra.
+      await funksjoner({ gjentakende: false });
+      try {
+        expect((await verktoy(sende, "list_gjentakende_fakturaer")).feil).toMatch(/ikke slått på/);
+        expect((await verktoy(sende, "lag_gjentakende_faktura", { ...inn, intervall: "maaned" })).feil).toMatch(/ikke slått på/);
+      } finally {
+        await funksjoner({ gjentakende: true });
+      }
+    });
+
+    it("der rollen ikke kan sende, sendes ingenting", async () => {
+      const flere = await kobleTil(klient, ["faktura:les", "faktura:utkast", "faktura:send"], [org2, org]);
+      expect((await rpc(flere, "initialize", { protocolVersion: "2025-06-18" })).data.result.instructions).toContain("Fakturaer kan bare sendes der kan_sende er true.");
+      expect((await verktoy(flere, "list_organisasjoner")).organisasjoner).toEqual([
+        expect.objectContaining({ id: org2, din_rolle: "regnskap", kan_lage_utkast: false, kan_sende: false }),
+        expect.objectContaining({ id: org, din_rolle: "eier", kan_lage_utkast: true, kan_sende: true }),
+      ]);
+      expect((await verktoy(flere, "send_faktura", { fakturanummer: 1, organisasjon: org2 })).feil).toMatch(/^Rollen brukeren har i organisasjonen, kan ikke sende fakturaer/);
+      expect(
+        (await verktoy(flere, "lag_gjentakende_faktura", { kunde_id: bergenKunde, linjer: [{ beskrivelse: "X", antall: 1, enhetspris: 1 }], intervall: "maaned", forste_forfall: dag(10), organisasjon: org2 })).feil,
+      ).toMatch(/^Rollen brukeren har i organisasjonen, kan ikke sende fakturaer/);
+      // Regnskapsføreren kan bokføre betalinger (men det er ingen faktura der).
+      expect((await verktoy(flere, "registrer_betaling", { fakturanummer: 1, belop: 1, organisasjon: org2 })).feil).toBe("Fant ikke fakturaen");
+      // Bare organisasjoner der rollen ikke kan sende: tilgangen gis ikke.
+      const verifikator = randomBytes(32).toString("base64url");
+      const g = await kall("POST", "/api/ki-tilkoblinger/godkjenn", eier, {
+        response_type: "code",
+        client_id: klient,
+        redirect_uri: CB,
+        state: "s",
+        code_challenge: createHash("sha256").update(verifikator).digest("base64url"),
+        code_challenge_method: "S256",
+        resource: `${base()}/api/mcp`,
+        organisasjoner: [org2],
+        tilganger: ["faktura:les", "faktura:utkast", "faktura:send"],
+      });
+      expect(g.status).toBe(403);
+    });
+
+    it("høyst 100 utsendinger i døgnet per tilkobling", async () => {
+      const grense = await kobleTil(klient, ["faktura:les", "faktura:utkast", "faktura:send"]);
+      const abonnement = (i: number) => ({ kunde_id: kunde, linjer: [{ beskrivelse: `Abonnement ${i}`, antall: 1, enhetspris: i }], intervall: "maaned", forste_forfall: dag(20) });
+      for (let i = 1; i <= 100; i++) expect((await verktoy(grense, "lag_gjentakende_faktura", abonnement(i))).ny).toBe(true);
+      expect((await verktoy(grense, "lag_gjentakende_faktura", abonnement(101))).feil).toBe(
+        "Assistenten har sendt 100 ganger det siste døgnet, som er grensen. Resten kan brukeren sende i Admin Konsoll, eller vent til i morgen.",
+      );
+      // Det siste ble ikke laget, og en annen tilkobling har sin egen grense.
+      expect((await verktoy(grense, "list_gjentakende_fakturaer", { grense: 1 })).totalt).toBe(101);
+      expect((await verktoy(sende, "lag_gjentakende_faktura", abonnement(101))).ny).toBe(true);
+    }, 60_000);
   });
 });

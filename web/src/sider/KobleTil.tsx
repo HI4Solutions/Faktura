@@ -1,7 +1,8 @@
 // Samtykkesiden for KI-assistentene (MCP, docs/mcp.md): assistenten sender brukeren hit
 // (/koble-til?client_id=…&redirect_uri=…&code_challenge=…). Brukeren logger inn som vanlig, krysser av
 // for organisasjonene (én, flere eller alle) og tilgangene, og sendes tilbake til assistenten med koden
-// (server/src/oauth.ts). Én tilkobling gjelder alle organisasjonene brukeren krysset av for.
+// (server/src/oauth.ts). Én tilkobling gjelder alle organisasjonene brukeren krysset av for. Å sende
+// fakturaer er aldri forhåndsvalgt, og krever å lage utkast.
 // Ingenting deles før brukeren trykker «Gi tilgang». Siden vises ikke i en ramme (X-Frame-Options
 // i firebase.json, og sjekken under), så ingen kan lure brukeren til å trykke.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -13,7 +14,7 @@ import { orgnr } from "../format";
 import { useKonto } from "../konto";
 import { ROLLENAVN, TILGANGSTEKST, type Tilgang } from "./KiTilkoblinger";
 
-type OrgValg = { id: string; navn: string; orgnr: string | null; rolle: string; kan_skrive: boolean };
+type OrgValg = { id: string; navn: string; orgnr: string | null; rolle: string; kan_skrive: boolean; kan_sende: boolean };
 type Foresporsel =
   | { ok: false; feil: string; adresse?: string }
   | {
@@ -63,7 +64,8 @@ export function KobleTil() {
         // Forvalgt: organisasjonen brukeren har valgt i appen, eller den ene.
         const forvalg = s.organisasjoner.find((o) => o.id === valgtIAppen?.id) ?? (s.organisasjoner.length === 1 ? s.organisasjoner[0] : undefined);
         settValgte(forvalg ? [forvalg.id] : []);
-        settTilganger(s.tilganger.filter((t) => t !== "faktura:utkast" || forvalg?.kan_skrive !== false));
+        // Å sende krysser brukeren av for selv.
+        settTilganger(s.tilganger.filter((t) => t !== "faktura:send" && (t !== "faktura:utkast" || forvalg?.kan_skrive !== false)));
       })
       .catch((e) => settLastFeil((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,16 +73,25 @@ export function KobleTil() {
 
   const alleOrg = svar?.ok ? svar.organisasjoner : [];
   const valgt = alleOrg.filter((o) => valgte.includes(o.id));
-  // Utkast går an når rollen kan lage fakturaer i minst én av dem; ellers ikke (eller før noen er valgt).
+  // Utkast går an når rollen kan lage fakturaer i minst én av dem, og sendingen når den kan sende i minst
+  // én; ellers ikke (eller før noen er valgt).
   const kanSkrive = valgt.filter((o) => o.kan_skrive).length;
+  const kanSende = valgt.filter((o) => o.kan_sende).length;
 
   function velg(ider: string[]) {
     settValgte(ider);
-    if (!alleOrg.some((o) => ider.includes(o.id) && o.kan_skrive)) settTilganger((t) => t.filter((x) => x !== "faktura:utkast"));
+    const nye = alleOrg.filter((o) => ider.includes(o.id));
+    if (!nye.some((o) => o.kan_skrive)) settTilganger((t) => t.filter((x) => x !== "faktura:utkast" && x !== "faktura:send"));
+    else if (!nye.some((o) => o.kan_sende)) settTilganger((t) => t.filter((x) => x !== "faktura:send"));
   }
 
+  // Å sende krever å lage utkast: kryss for sende tar med utkast, og uten utkast blir sendingen borte.
   function sett(t: Tilgang, pa: boolean) {
-    settTilganger((liste) => (pa ? [...new Set([...liste, t])] : liste.filter((x) => x !== t)));
+    settTilganger((liste) =>
+      pa
+        ? [...new Set([...liste, t, ...(t === "faktura:send" ? (["faktura:utkast"] as const) : [])])]
+        : liste.filter((x) => x !== t && !(t === "faktura:utkast" && x === "faktura:send")),
+    );
   }
 
   async function tilbake(sti: "godkjenn" | "avvis", ev?: FormEvent) {
@@ -160,8 +171,10 @@ export function KobleTil() {
         <div className="bl-intro">
           <p className="stor2">{klient.navn} ber om tilgang</p>
           <p>
-            Assistenten får lese i Admin Konsoll som deg, i organisasjonene du krysser av for, med tilgangene du velger. Den kan aldri sende
-            noe til kundene dine, og du kan koble den fra når som helst.
+            Assistenten får lese i Admin Konsoll som deg, i organisasjonene du krysser av for, med tilgangene du velger.{" "}
+            {svar.tilganger.includes("faktura:send")
+              ? "Den sender ingenting til kundene dine uten at du krysser av for «Sende fakturaer», og du kan koble den fra når som helst."
+              : "Den kan aldri sende noe til kundene dine, og du kan koble den fra når som helst."}
           </p>
           <p>Gi bare tilgang hvis du selv startet tilkoblingen fra {klient.navn}. Admin Konsoll har ikke sjekket assistenten.</p>
         </div>
@@ -212,23 +225,27 @@ export function KobleTil() {
             {svar.tilganger.map((t) => {
               const lese = t === "faktura:les";
               const utkast = t === "faktura:utkast";
-              const kanIkke = utkast && valgt.length > 0 && !kanSkrive;
+              const send = t === "faktura:send";
+              const gjore = send ? "sende" : "lage";
+              const kanIkke = (utkast || send) && valgt.length > 0 && !(send ? kanSende : kanSkrive);
               const pa = lese || (!kanIkke && tilganger.includes(t));
-              // Ikke alle de valgte: utkastene bare der rollen kan lage fakturaer.
-              const noen = utkast && kanSkrive > 0 && kanSkrive < valgt.length;
+              // Ikke alle de valgte: utkastene og sendingen bare der rollen kan lage og sende fakturaer.
+              const antall = send ? kanSende : kanSkrive;
+              const noen = (utkast || send) && antall > 0 && antall < valgt.length;
               return (
-                <label key={t} className={`${pa ? "valgt" : ""}${lese || kanIkke ? " av" : ""}`.trim() || undefined}>
+                <label key={t} className={`${pa ? "valgt" : ""}${lese || kanIkke ? " av" : ""}${send && pa ? " advarsel" : ""}`.trim() || undefined}>
                   <input type="checkbox" checked={pa} disabled={lese || !!kanIkke} onChange={(e) => sett(t, e.target.checked)} />
                   <span>
                     <strong>{TILGANGSTEKST[t].navn}</strong>
                     <span className="dempet">
                       {kanIkke
                         ? valgt.length > 1
-                          ? "Rollen din i organisasjonene du har valgt, kan ikke lage fakturaer."
-                          : "Rollen din i organisasjonen kan ikke lage fakturaer."
+                          ? `Rollen din i organisasjonene du har valgt, kan ikke ${gjore} fakturaer.`
+                          : `Rollen din i organisasjonen kan ikke ${gjore} fakturaer.`
                         : TILGANGSTEKST[t].tekst}
                       {lese ? " Alltid med." : ""}
-                      {noen ? " Bare i organisasjonene der rollen din kan lage fakturaer." : ""}
+                      {send && !kanIkke ? " Krever at assistenten kan lage utkast." : ""}
+                      {noen ? ` Bare i organisasjonene der rollen din kan ${gjore} fakturaer.` : ""}
                     </span>
                   </span>
                 </label>
