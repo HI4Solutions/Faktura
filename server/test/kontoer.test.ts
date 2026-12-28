@@ -29,6 +29,8 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
   const rune = "Bearer test:uid-konto-rune:rune.konto@server.test:mfa:Rune%20Register:venter";
   // Ber om en modul som er skjult her (KOMMER_SNART).
   const sven = "Bearer test:uid-konto-sven:sven.konto@server.test:mfa:Sven%20Snart:venter";
+  // Registrerer seg der e-postvarslene er av (testflaten, EPOSTVARSLER=0).
+  const tea = "Bearer test:uid-konto-tea:tea.konto@server.test:mfa:Tea%20Testflate:venter";
 
   const kall = async (m: string, sti: string, hvem: string | null, k?: unknown) => {
     const r = await app.request(sti, {
@@ -130,6 +132,20 @@ describe.skipIf(!process.env.DATABASE_URL)("kontogodkjenning", () => {
     // Lønn bygger på Personal, som kommer med.
     await kall("PATCH", "/api/meg", per, { moduler: ["lonn"] });
     expect(tilAdmin("per.konto@server.test").map((x) => x.tekst)).toEqual([expect.stringContaining("Moduler: Personal og Lønn")]);
+  });
+
+  it("testflaten (e-postvarslene av) sender ikke forespørselen til administratorene", async () => {
+    config.epostvarsler = false;
+    try {
+      expect((await kall("PATCH", "/api/meg", tea, { moduler: ["faktura"] })).data).toMatchObject({ navn: "Tea Testflate", status: "venter" });
+      await kall("GET", "/api/meg", tea);
+      expect(tilAdmin("tea.konto@server.test")).toHaveLength(0);
+    } finally {
+      config.epostvarsler = true;
+    }
+    // Kontoen venter som før, og forespørselen går når varslene er på.
+    await kall("GET", "/api/meg", tea);
+    expect(tilAdmin("tea.konto@server.test").map((x) => x.emne)).toEqual(["Ny konto venter på godkjenning: Tea Testflate"]);
   });
 
   it("modulene lagres rett fra registreringen, og forespørselen går når e-postadressen er bekreftet", async () => {

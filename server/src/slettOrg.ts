@@ -5,7 +5,7 @@
 // plattformadministratoren, får eierne det.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { config } from "./config.js";
+import { adminVarselEposter, config } from "./config.js";
 import { alle, en, somBetrodd, type Db } from "./db.js";
 import { ApiFeil } from "./feil.js";
 import { glemFunksjoner } from "./funksjoner.js";
@@ -50,10 +50,10 @@ const hvem = (s: Sletting) => [s.navn, s.orgnr ? `(org.nr. ${s.orgnr})` : null].
 
 // Eieren har slettet organisasjonen: plattformadministratorene får vite hvorfor.
 export async function meldSlettingTilAdmin(s: Sletting) {
-  if (!config.adminEposter.length) return;
+  if (!adminVarselEposter().length) return;
   await leggIKo({
     type: "epost",
-    til: config.adminEposter,
+    til: adminVarselEposter(),
     emne: `Organisasjon slettet: ${s.navn}`,
     tekst: [`${hvem(s)} er slettet av eieren, ${s.slettet_av_navn ?? ""} (${s.slettet_av_epost ?? ""}).`, ``, `Grunn: ${s.grunn}`, ``, utfall(s)].join("\n"),
   }).catch((e) => console.warn("Kunne ikke varsle administratorer om slettingen", e));

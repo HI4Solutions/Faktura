@@ -178,5 +178,12 @@ describe.skipIf(!process.env.DATABASE_URL)("årsoversikten", () => {
     expect(e).toHaveLength(1);
     expect(e[0].til).toContain("aar-admin@server.test");
     expect(e[0].tekst).toContain("Administrasjon → Drift → Trekktabeller");
+    // Ikke fra testflaten (e-postvarslene av, EPOSTVARSLER=0).
+    config.epostvarsler = false;
+    try {
+      expect(await varsleTrekktabeller("2027-01-04")).toBe(null);
+    } finally {
+      config.epostvarsler = true;
+    }
   });
 });

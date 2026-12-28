@@ -132,7 +132,7 @@ resource "google_firebase_hosting_custom_domain" "omdirigering" {
 # ---------------------------------------------------------------------------
 
 resource "google_monitoring_notification_channel" "epost" {
-  count        = var.alert_email == "" ? 0 : 1
+  count        = var.epostvarsler && var.alert_email != "" ? 1 : 0
   display_name = "Driftsvarsler faktura"
   type         = "email"
   labels = {
@@ -140,10 +140,13 @@ resource "google_monitoring_notification_channel" "epost" {
   }
 }
 
-# Uten ALERT_EMAIL går driftsvarslene til plattformadministratorene (ADMIN_EPOSTER).
+# Uten ALERT_EMAIL går driftsvarslene til plattformadministratorene (ADMIN_EPOSTER). Testflaten
+# sender ingen (epostvarsler = false i miljo/test.tfvars): den har de samme adressene som produksjon
+# (variablene i repoet), og feilene der skal ikke komme i innboksen til produksjon. De står i loggen
+# i prosjektet.
 locals {
-  admin_varsel_eposter = var.alert_email != "" ? [] : distinct([for e in split(",", var.admin_eposter) : lower(trimspace(e)) if trimspace(e) != ""])
-  driftsvarsler        = var.alert_email != "" || length(local.admin_varsel_eposter) > 0
+  admin_varsel_eposter = !var.epostvarsler || var.alert_email != "" ? [] : distinct([for e in split(",", var.admin_eposter) : lower(trimspace(e)) if trimspace(e) != ""])
+  driftsvarsler        = var.epostvarsler && (var.alert_email != "" || length(local.admin_varsel_eposter) > 0)
   varselkanaler        = concat(google_monitoring_notification_channel.epost[*].id, [for k in google_monitoring_notification_channel.admin : k.id])
 }
 

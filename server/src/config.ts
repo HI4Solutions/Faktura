@@ -166,6 +166,10 @@ export const config = {
 
   // Plattformadministratorer (e-post, kommaseparert). Kan verifisere og sperre organisasjoner.
   adminEposter: (valgfri("ADMIN_EPOSTER") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+  // E-postene til plattformadministratorene (nye kontoer, verifisering, slettede organisasjoner og
+  // trekktabellene). Av på testflaten (EPOSTVARSLER=0, epostvarsler i miljo/test.tfvars): den har de
+  // samme adressene som produksjon, og det som skjer der, skal ikke komme i innboksen til produksjon.
+  epostvarsler: !["0", "false", "nei", "av"].includes((valgfri("EPOSTVARSLER") ?? "").toLowerCase()),
 
   // Repoet i GitHub som rulles ut fra: Plattform → Drift publiserer derfra til produksjon
   // (publisering.ts).
@@ -177,3 +181,6 @@ export const config = {
   // Kun for lokal utvikling og tester: godta «x-test-bruker» i stedet for et ekte token.
   testInnlogging: process.env.AUTH_TEST === "1" && process.env.NODE_ENV !== "production",
 };
+
+// Adressene e-postvarslene til plattformadministratorene går til: ingen når varslene er av (testflaten).
+export const adminVarselEposter = (): string[] => (config.epostvarsler ? config.adminEposter : []);

@@ -11,7 +11,7 @@
 // epostbekreftelse.ts) og invitasjoner (en invitasjon fra en organisasjon godkjenner kontoen).
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { config } from "./config.js";
+import { adminVarselEposter, config } from "./config.js";
 import { alle, en, hentPool, somBetrodd, somBruker, somSystem, type Db } from "./db.js";
 import { ApiFeil } from "./feil.js";
 import { adminBekreftEpost, adminSendBekreftelse } from "./epostbekreftelse.js";
@@ -107,7 +107,7 @@ export function registreringTekst(r: Registrering): string | null {
 // ber om.
 export async function meldNyKonto(c: Context) {
   const b = c.get("bruker");
-  if (b.status !== "venter" || !b.epostBekreftet || !config.adminEposter.length) return;
+  if (b.status !== "venter" || !b.epostBekreftet || !adminVarselEposter().length) return;
   const ny = await somBruker(b.id, async (db) => {
     if (!(await en<{ ny: boolean }>(db, "select faktura.meld_konto() as ny"))!.ny) return null;
     const meg = (await en<{ navn: string; epost: string } & Registrering>(
@@ -120,7 +120,7 @@ export async function meldNyKonto(c: Context) {
   const registrering = registreringTekst(ny);
   await leggIKo({
     type: "epost",
-    til: config.adminEposter,
+    til: adminVarselEposter(),
     emne: `Ny konto venter på godkjenning: ${ny.navn}${ny.registrert_som === "organisasjon" && ny.oppgitt_orgnavn ? ` (${ny.oppgitt_orgnavn})` : ""}`,
     tekst: [
       `${ny.navn} (${ny.epost}) har laget en konto i Admin Konsoll og bekreftet e-postadressen.`,

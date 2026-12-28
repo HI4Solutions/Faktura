@@ -112,7 +112,8 @@ leverandørene: det som er gitt, og det som gjenstår.
 2. **Legg verdiene skriptet skriver ut** inn som variabler under
    *Settings → Secrets and variables → Actions → Variables* i GitHub-repoet.
    `ALERT_EMAIL` er valgfri: driftsvarslene (API-et svarer ikke, dead-letter-køen og feil i
-   loggen) går dit, ellers til plattformadministratorene i `ADMIN_EPOSTER`.
+   loggen) går dit, ellers til plattformadministratorene i `ADMIN_EPOSTER`. Testflaten sender
+   ingen varsler på e-post ([docs/miljoer.md](docs/miljoer.md)).
 
 3. **Merge til `main`.** Workflowen *Infrastruktur* kjører `terraform apply`. Etter det
    legges hemmelighetene inn én gang:

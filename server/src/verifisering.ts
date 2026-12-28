@@ -2,7 +2,7 @@
 import { Hono, type Context } from "hono";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { config } from "./config.js";
+import { adminVarselEposter, config } from "./config.js";
 import { alle, en, somBetrodd, somBruker } from "./db.js";
 import { funksjonAdminRuter } from "./funksjoner.js";
 import { slettAdminRuter } from "./slettOrg.js";
@@ -210,10 +210,10 @@ export function verifiseringRuter() {
       await db.query("select faktura.be_om_manuell_verifisering($1, $2)", [orgId(c), notat]);
       return en(db, "select navn, orgnr from faktura.organisasjoner where id = $1", [orgId(c)]);
     });
-    if (config.adminEposter.length) {
+    if (adminVarselEposter().length) {
       await leggIKo({
         type: "epost",
-        til: config.adminEposter,
+        til: adminVarselEposter(),
         emne: `Ny forespørsel om verifisering: ${o.navn}`,
         tekst: `${b.epost} ber om verifisering av ${o.navn} (org.nr. ${o.orgnr ?? "mangler"}).\n\n${notat ?? ""}\n\nBehandle den på ${config.appUrl}/admin`,
       }).catch((e) => console.warn("Kunne ikke varsle administratorer", e));

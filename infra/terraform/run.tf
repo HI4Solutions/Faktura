@@ -100,6 +100,7 @@ resource "google_cloud_run_v2_service" "api" {
         for_each = merge(local.db_env, local.domene_env, local.modul_env, local.ai_env, local.skattekort_env, {
           ROLLE         = "api"
           ADMIN_EPOSTER = var.admin_eposter
+          EPOSTVARSLER  = var.epostvarsler ? "1" : "0" # e-postene til plattformadministratorene, av på testflaten
           DB_USER       = google_sql_user.api.name
           WORKER_URL    = google_cloud_run_v2_service.worker.uri
           # Google Picker (mappevalg for Disk) kjører i nettleseren; nøkkelen er offentlig
