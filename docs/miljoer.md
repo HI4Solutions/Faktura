@@ -19,10 +19,9 @@ Testflaten sender ingen varsler på e-post (`epostvarsler = false` i `miljo/test
 driftsvarsler fra Cloud Monitoring (API-et svarer ikke, dead-letter-køen og feil i loggen), og ingen
 e-post til plattformadministratorene om nye kontoer, verifisering, slettede organisasjoner eller
 trekktabellene. Den har de samme adressene som produksjon (variablene i repoet), og det som skjer der,
-oftest feil fra testmiljøene til Skatteetaten, Altinn og NAV, skal ikke komme i innboksen til
-produksjon. Feilene står i loggen i prosjektet `hi4-faktura-test` (Cloud Logging). Skal testflaten
-varsle likevel, sett `epostvarsler = true` i `test.tfvars` og en egen `ALERT_EMAIL` i miljøet «test»
-i GitHub.
+skal ikke komme i innboksen til produksjon. Feilene står i loggen i prosjektet `hi4-faktura-test`
+(Cloud Logging). Skal testflaten varsle likevel, sett `epostvarsler = true` i `test.tfvars` og en egen
+`ALERT_EMAIL` i miljøet «test» i GitHub.
 
 ## Slik rulles det ut
 

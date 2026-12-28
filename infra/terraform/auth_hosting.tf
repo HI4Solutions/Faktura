@@ -142,8 +142,8 @@ resource "google_monitoring_notification_channel" "epost" {
 
 # Uten ALERT_EMAIL går driftsvarslene til plattformadministratorene (ADMIN_EPOSTER). Testflaten
 # sender ingen (epostvarsler = false i miljo/test.tfvars): den har de samme adressene som produksjon
-# (variablene i repoet), og feilene der, som oftest fra testmiljøene til Skatteetaten, Altinn og NAV,
-# skal ikke komme i innboksen til produksjon. De står i loggen i prosjektet.
+# (variablene i repoet), og feilene der skal ikke komme i innboksen til produksjon. De står i loggen
+# i prosjektet.
 locals {
   admin_varsel_eposter = !var.epostvarsler || var.alert_email != "" ? [] : distinct([for e in split(",", var.admin_eposter) : lower(trimspace(e)) if trimspace(e) != ""])
   driftsvarsler        = var.epostvarsler && (var.alert_email != "" || length(local.admin_varsel_eposter) > 0)
