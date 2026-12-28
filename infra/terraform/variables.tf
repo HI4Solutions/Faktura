@@ -63,6 +63,12 @@ variable "alert_email" {
   default     = ""
 }
 
+variable "epostvarsler" {
+  description = "Om installasjonen sender varsler på e-post: driftsvarslene fra Cloud Monitoring (til ALERT_EMAIL, ellers ADMIN_EPOSTER) og e-postene appen sender til plattformadministratorene (nye kontoer, verifisering og slettede organisasjoner). Av på testflaten (miljo/test.tfvars), så det som skjer der, ikke kommer i innboksen til produksjon."
+  type        = bool
+  default     = true
+}
+
 variable "placeholder_image" {
   description = "Startbilde for Cloud Run før første utrulling fra CI. CI bytter bildet; Terraform rører det ikke etterpå."
   type        = string

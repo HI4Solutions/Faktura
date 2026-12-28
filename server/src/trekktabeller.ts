@@ -5,7 +5,7 @@
 // og noen har tabelltrekk (0075_lonn_aarsoversikt.sql).
 
 import { en, somSystem } from "./db.js";
-import { config } from "./config.js";
+import { adminVarselEposter, config } from "./config.js";
 import { leggIKo } from "./tjenester.js";
 
 const osloIDag = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
@@ -22,12 +22,12 @@ export function trekktabellAar(iDag: string): number | null {
 
 export async function varsleTrekktabeller(iDag = osloIDag()): Promise<number | null> {
   const aar = trekktabellAar(iDag);
-  if (aar === null || !config.adminEposter.length) return null;
+  if (aar === null || !adminVarselEposter().length) return null;
   const mangler = await somSystem(async (db) => (await en<{ m: boolean }>(db, "select faktura.trekktabeller_mangler($1) as m", [aar]))!.m);
   if (!mangler) return null;
   await leggIKo({
     type: "epost",
-    til: config.adminEposter,
+    til: adminVarselEposter(),
     emne: `Trekktabellene for ${aar} er ikke lastet inn`,
     tekst: [
       `Skatteetatens trekktabeller for ${aar} er ikke lastet inn i Admin Konsoll, og noen organisasjoner har ansatte med tabelltrekk.`,

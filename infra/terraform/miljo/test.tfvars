@@ -27,3 +27,9 @@ faktura_retention_days = 1
 
 # Google Disk er ikke satt opp på testflaten.
 google_oauth_client_id = ""
+
+# Ingen varsler på e-post herfra (driftsvarslene fra Cloud Monitoring og e-postene til
+# plattformadministratorene): testflaten har de samme adressene som produksjon, og det som skjer her,
+# skal ikke komme i innboksen til produksjon. Feilene står i loggen i prosjektet (Cloud Logging).
+# Skal testflaten varsle, sett true her og en egen ALERT_EMAIL i miljøet «test» i GitHub.
+epostvarsler = false

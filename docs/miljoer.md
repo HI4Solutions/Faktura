@@ -10,9 +10,19 @@ Admin Konsoll kjører i to installasjoner, hver i sitt prosjekt i Google Cloud:
 | Skatteetaten, Altinn og NAV | Produksjon når det er satt opp (`SKATTEETATEN_MILJO`) | Alltid testmiljøene (Maskinporten-test og TT02) |
 | Variablene i GitHub | Repoet | Miljøet «test» (går foran repoet) |
 | Terraform-verdiene | `infra/terraform/miljo/produksjon.tfvars` | `infra/terraform/miljo/test.tfvars` |
+| Varsler på e-post | Driftsvarslene til `ALERT_EMAIL` (ellers `ADMIN_EPOSTER`), og e-postene til plattformadministratorene | Ingen (under) |
 
 Testflaten har merket «Testflate» øverst på alle sider og «Test ·» foran navnet i fanen
 (`web/src/main.tsx`), så den ikke forveksles med produksjon.
+
+Testflaten sender ingen varsler på e-post (`epostvarsler = false` i `miljo/test.tfvars`): ingen
+driftsvarsler fra Cloud Monitoring (API-et svarer ikke, dead-letter-køen og feil i loggen), og ingen
+e-post til plattformadministratorene om nye kontoer, verifisering, slettede organisasjoner eller
+trekktabellene. Den har de samme adressene som produksjon (variablene i repoet), og det som skjer der,
+oftest feil fra testmiljøene til Skatteetaten, Altinn og NAV, skal ikke komme i innboksen til
+produksjon. Feilene står i loggen i prosjektet `hi4-faktura-test` (Cloud Logging). Skal testflaten
+varsle likevel, sett `epostvarsler = true` i `test.tfvars` og en egen `ALERT_EMAIL` i miljøet «test»
+i GitHub.
 
 ## Slik rulles det ut
 
