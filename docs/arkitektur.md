@@ -1622,6 +1622,14 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   plattformadministratorene krever en betrodd forespørsel (`0132_innboks.sql`,
   `0140_innboks_arkiv_svar.sql`, `0142_innboks_flere.sql`, `0143_innboks_videresend.sql`,
   `server/src/innboks.ts`, [domene.md](domene.md))
+- `dmarc_rapporter`: DMARC-rapportene fra mottakerne (Gmail, Outlook og andre), som kommer til
+  innboksen. Workeren kjenner dem igjen på emnet, leser vedlegget (XML, zip eller gzip, med grenser
+  for størrelsen og uten DOCTYPE og ENTITY) og lagrer rapporten én gang per rapportør og id. Der alt
+  besto, arkiveres e-posten uten varsel; består noe ikke, blir den liggende i innboksen, og
+  plattformadministratorene får varselet «DMARC: noe besto ikke». Resultatet vises under Plattform →
+  Drift → E-post. Slettes 12 måneder etter perioden rapporten gjelder. Bare funksjonene når tabellen,
+  og visningen krever en betrodd forespørsel (`0147_dmarc_rapporter.sql`, `server/src/dmarc.ts`,
+  [domene.md](domene.md), «DMARC-rapportene»)
 - `revisjonslogg`: alle endringer og regnskapsføreres oppslag. Loggen for de ansatte, lønnen,
   lønnshistorikken, trekkene, naturalytelsene, reiseregningene, a-meldingene og lønnsbilagene er bare
   for dem som ser lønnen, loggen for anleggsmidlene, periodiseringene og regnskapsoppsettet for dem

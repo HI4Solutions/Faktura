@@ -90,8 +90,9 @@ E-postene sendes som hele HTML-dokumenter (språk, tegnsett og emnet som tittel,
 `heltDokument` i `server/src/tjenester.ts`), med en ren tekstdel ved siden av; et løst
 HTML-utdrag gir dårligere poeng i søppelpostfiltrene.
 
-Når rapportene i et par uker viser at all e-post fra domenet består, skjerpes regelen til
-`p=quarantine` (e-post som ikke består, havner i søppelposten) og senere `p=reject` (den avvises).
+Når rapportene i et par uker viser at all e-post fra domenet består (Drift foreslår det, se
+«DMARC-rapportene» under), skjerpes regelen til `p=quarantine` (e-post som ikke består, havner i
+søppelposten) og senere `p=reject` (den avvises).
 Det gjelder også e-post som sendes fra en vanlig e-postkonto på domenet: den må ha SPF og DKIM hos
 e-postleverandøren, ellers havner den i søppelposten når regelen skjerpes. Reserveadressen
 `faktura@hi4.no` hører til domenet `hi4.no` og berøres ikke.
@@ -110,7 +111,7 @@ avsenderen som svaradresse) og DMARC-rapportene (adressen i `rua`). Slik går de
 2. Workeren (oppgaven `innboks-hent`) varsler plattformadministratorene med push, én gang per
    e-post, og henter så innholdet og vedleggene fra Resend (Receiving API). Varselet slås av og på
    under varslene i Min konto («E-post til plattformens innboks»). Svarer ikke Resend, prøver køen
-   igjen.
+   igjen. En DMARC-rapport varsles ikke slik; den leses først (se «DMARC-rapportene» under).
 3. I appen vises teksten som den er, og html-en i en sandkasse uten skript, skjemaer og tilgang
    til appen. Bilder fra nettet vises først når plattformadministratoren ber om det (de kan vise
    avsenderen at e-posten er åpnet). Vedleggene lastes bare ned som filer.
@@ -160,6 +161,45 @@ størrelse og kan hentes i Resend. E-posten, vedleggene, svarene og videresendin
 `0142_innboks_flere.sql`, `0143_innboks_videresend.sql`) kan ikke leses av API-et direkte, bare
 gjennom funksjonene, og de for plattformadministratorene krever en betrodd forespørsel
 (`er_betrodd`).
+
+### DMARC-rapportene (Plattform → Drift → E-post)
+
+Mottakerne sender en DMARC-rapport om dagen til adressen i `rua` (`post@adminkonsoll.no`), med emnet
+«Report Domain: adminkonsoll.no Submitter: google.com Report-ID: …» og rapporten som vedlegg (XML,
+ofte pakket i zip eller gzip). Rapportene kommer inn i innboksen som annen e-post, men workeren leser
+dem når e-posten er hentet (`server/src/dmarc.ts`):
+
+- **Alt besto:** rapporten lagres, og e-posten arkiveres og regnes som lest, uten varsel.
+- **Noe besto ikke:** rapporten lagres, e-posten blir liggende i innboksen, og
+  plattformadministratorene får et eget varsel («DMARC: noe besto ikke», med hvor mange e-poster
+  som ikke besto, og hos hvilken mottaker). Varselet slås av og på under varslene i Min konto
+  («DMARC-rapporter der noe ikke besto»).
+- **Kan ikke leses** (et ødelagt vedlegg, et annet domene, eller ikke en rapport): e-posten er en
+  vanlig e-post i innboksen, med det vanlige varselet. Workeren logger hvorfor (som en advarsel, ikke
+  en feil, så det går ikke ut et driftsvarsel).
+- Sender mottakeren den samme rapporten igjen (samme rapportør og id), lagres den ikke på nytt, og
+  e-posten arkiveres uten varsel.
+
+En e-post har bestått når DKIM eller SPF besto for domenet (`dkim` eller `spf` er `pass` under
+`policy_evaluated` i rapporten), slik DMARC regner det.
+
+Under Plattform → Drift → E-post vises rapportene for de siste 7, 30 eller 90 dagene eller de siste
+12 månedene: hvor mange e-poster som besto, hos hvilke mottakere, avsenderne (IP-adressene) der noe
+ikke besto, med DKIM- og SPF-resultatene, alle avsenderne og de siste rapportene med lenke til
+e-posten. Summene regnes ut i databasen (`admin_dmarc`), så de stemmer også for et helt år. Når alt
+fra et domene har bestått med `p=none` i rapportene for minst 14 døgn, foreslår Drift å skjerpe
+regelen til `p=quarantine` (og `sp=none` til `sp=quarantine`). En avsender der noe ikke besto, er
+enten noen som utgir seg for å sende fra domenet (det er det regelen stopper), en tjeneste dere bruker
+som mangler DKIM eller SPF for domenet (rett den før regelen skjerpes), eller e-post som er
+videresendt.
+
+Vedlegget kommer utenfra og leses med forsiktighet: zip og gzip pakkes ut med en grense på 5 MB (mot
+zip-bomber), XML med DOCTYPE eller ENTITY leses ikke (XXE), og det er grenser for dybden, antallet
+elementer og 5000 rader per rapport. Rapporten må gjelde et av domenene appen sender fra
+(`EPOST_AVSENDER`, `EPOST_AVSENDER_RESERVE` og `KONTAKT_EPOST`, med underdomener). Rapportene lagres
+i `dmarc_rapporter` (`0147_dmarc_rapporter.sql`), som API-et bare leser gjennom `admin_dmarc` (en
+betrodd forespørsel), og slettes 12 måneder etter perioden de gjelder (den daglige jobben,
+`slett_gamle_dmarc_rapporter`), også når e-posten er slettet før.
 
 ## Tilbakeadressene hos tjenestene
 

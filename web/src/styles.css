@@ -1408,6 +1408,15 @@ input.klokkeslett { font-variant-numeric: tabular-nums; }
 .epost-domene .melding { margin: 6px 0 0; }
 .epost-domene code.kan-velges { user-select: all; overflow-wrap: anywhere; }
 .epost-domene > button { justify-self: start; }
+/* DMARC-rapportene under Plattform → Drift → E-post (server/src/dmarc.ts). */
+.dmarc { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--kant); }
+.dmarc-topp { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.dmarc-topp select { width: auto; }
+.dmarc .melding { margin: 0; }
+.dmarc code.kan-velges { user-select: all; overflow-wrap: anywhere; }
+.dmarc .admin-rader li { padding: 6px 0; }
+.dmarc .merker { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dmarc-mer > summary { cursor: pointer; color: var(--tekst-2); font-weight: 600; padding: 2px 0; width: fit-content; }
 /* Organisasjonen godkjennes sammen med kontoen (0128_en_godkjenning.sql). */
 .kontoer-venter .konto-verifiser { display: flex; align-items: center; margin: 6px 0 0; font-size: 0.83rem; }
 /* E-postadressen er ikke bekreftet: status for lenken (0105_epostbekreftelse.sql). */
