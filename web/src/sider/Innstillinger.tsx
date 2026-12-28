@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, hent, lastOppLogo } from "../api";
 import { Dialog, EpostlisteFelt, Feil, Laster, tall, tilEpostliste, ugyldigeEposter, useData, useHandling } from "../felles";
 import { erAdmin, harFunksjon, harModul, MODULNAVN, useKonto, type MinOrg, type ModulKode } from "../konto";
-import { dato, kontonummer, orgnr } from "../format";
+import { dato, epostStatus, kontonummer, orgnr } from "../format";
 import { orgnrGyldig } from "../personnummer";
 import { Totrinn } from "./Totrinn";
 import { AppOgVarsler } from "./Varsler";
@@ -1619,6 +1619,27 @@ const ROLLETEKST: Record<string, string> = {
   les: "Les",
   ansatt: "Ansatt",
 };
+// Invitasjonene som ikke er tatt imot (0148_invitasjon_epost.sql), med den siste e-posten: sendt
+// på e-post fra Admin Konsoll, eller bare lenken som den som inviterte sendte selv.
+type Invitasjon = {
+  id: string;
+  epost: string;
+  rolle: string;
+  tilgangsrolle: string | null;
+  invitert_av: string | null;
+  opprettet: string;
+  utloper: string;
+  utlopt: boolean;
+  siste_epost: { status: string; sendt: string; siste_hendelse: string | null; detaljer: string | null; antall: number } | null;
+};
+const INVITASJONSSTATUS: Record<string, { tekst: string; klasse: string }> = {
+  ...epostStatus,
+  venter: { tekst: "Sendes", klasse: "merke-noytral" },
+  feilet: { tekst: "Ble ikke sendt", klasse: "merke-fare" },
+};
+// Svaret når invitasjonen er laget eller sendt: til (null: bare lenken) og lenken.
+type Invitert = { til: string | null; lenke: string; igjen?: boolean };
+
 // Verdien i rollevalget: den faste rollen, eller «t:» og id-en til den egne rollen.
 const rolleVerdi = (m: { rolle: string; tilgangsrolle_id: string | null }) => (m.rolle === "tilpasset" ? `t:${m.tilgangsrolle_id}` : m.rolle);
 const fraRolleVerdi = (v: string) => (v.startsWith("t:") ? { rolle: "tilpasset", tilgangsrolle_id: v.slice(2) } : { rolle: v, tilgangsrolle_id: null });
@@ -1659,20 +1680,38 @@ function Medlemmer() {
   const roller = useData(() => hent<Tilgangsrolle[]>(`/org/${org!.id}/tilgangsroller`), [org?.id]);
   const [epost, settEpost] = useState("");
   const [rolle, settRolle] = useState(harModul(org, "faktura") ? "fakturerer" : "admin");
-  const [lenke, settLenke] = useState<string | null>(null);
+  const [invitert, settInvitert] = useState<Invitert | null>(null);
+  const invitasjoner = useData(() => hent<Invitasjon[]>(`/org/${org!.id}/invitasjoner`), [org?.id]);
+  const skjema = useRef<HTMLFormElement>(null);
   const h = useHandling();
   const eier = org?.rolle === "eier";
   // De faste rollene som passer: fakturerer og les bare med Faktura, og eier bare for en eier.
   const faste = ["admin", ...(harModul(org, "faktura") ? ["fakturerer"] : []), "regnskap", ...(harModul(org, "faktura") ? ["les"] : [])];
 
-  async function inviter(e: FormEvent) {
-    e.preventDefault();
-    const r = await h.kjor(() => api("POST", `/org/${org!.id}/invitasjoner`, { epost, ...fraRolleVerdi(rolle) }));
+  // På e-post («Send invitasjon»), eller bare lenken, som den som inviterer sender selv.
+  async function inviter(paaEpost: boolean) {
+    settInvitert(null);
+    const r = await h.kjor(() => api("POST", `/org/${org!.id}/invitasjoner`, { epost, ...fraRolleVerdi(rolle), send_epost: paaEpost }));
     if (r) {
-      settLenke(r.lenke);
+      settInvitert({ til: r.sendt_til, lenke: r.lenke });
       settEpost("");
       roller.last();
     }
+    invitasjoner.last(); // også når e-posten ikke kom av gårde: invitasjonen er laget
+  }
+  async function sendIgjen(i: Invitasjon) {
+    settInvitert(null);
+    const r = await h.kjor(() => api("POST", `/org/${org!.id}/invitasjoner/${i.id}/send`));
+    if (r) settInvitert({ til: r.sendt_til, lenke: r.lenke, igjen: true });
+    invitasjoner.last();
+  }
+  async function trekkTilbake(i: Invitasjon) {
+    if (!confirm(`Trekke tilbake invitasjonen til ${i.epost}? Lenken i den slutter å virke.`)) return;
+    settInvitert(null);
+    const ok = await h.kjor(async () => (await api("DELETE", `/org/${org!.id}/invitasjoner/${i.id}`), true));
+    if (!ok) return;
+    invitasjoner.last();
+    roller.last();
   }
   async function byttRolle(m: Medlem, v: string) {
     const ny = fraRolleVerdi(v);
@@ -1736,7 +1775,61 @@ function Medlemmer() {
           </tbody>
         </table>
       </div>
-      <form onSubmit={inviter} className="rad" style={{ marginTop: 16, alignItems: "end" }}>
+      {(invitasjoner.data ?? []).length > 0 && (
+        <>
+          <h3 className="invitasjoner-tittel">Invitert, ikke tatt imot ennå</h3>
+          <div className="tabell">
+            <table className="kompakt invitasjoner">
+              <tbody>
+                {invitasjoner.data!.map((i) => {
+                  const s = i.siste_epost ? INVITASJONSSTATUS[i.siste_epost.status] : null;
+                  const problem = i.siste_epost && ["sprett", "klage", "feilet"].includes(i.siste_epost.status) ? i.siste_epost.detaljer : null;
+                  return (
+                    <tr key={i.id}>
+                      <td>
+                        {i.epost}
+                        <span className="dempet liten invitasjon-status">
+                          {i.siste_epost ? (
+                            <>
+                              <span className={`merke ${s?.klasse ?? "merke-noytral"}`}>{s?.tekst ?? i.siste_epost.status}</span> {dato(i.siste_epost.sendt)}
+                              {i.siste_epost.antall > 1 && ` · ${i.siste_epost.antall} e-poster`}
+                            </>
+                          ) : (
+                            <>
+                              <span className="merke merke-noytral">Bare lenken</span> {dato(i.opprettet)}
+                            </>
+                          )}
+                          {" · "}
+                          {i.utlopt ? <span className="advarsel-tekst">utløpt {dato(i.utloper)}</span> : <>gjelder til {dato(i.utloper)}</>}
+                        </span>
+                        {problem && <span className="liten advarsel-tekst invitasjon-status">{problem}</span>}
+                      </td>
+                      <td>{i.rolle === "tilpasset" ? i.tilgangsrolle : (ROLLETEKST[i.rolle] ?? i.rolle)}</td>
+                      <td className="hoyre invitasjon-knapper">
+                        <button className="lenke" disabled={h.opptatt} onClick={() => void sendIgjen(i)}>
+                          {i.siste_epost ? "Send på nytt" : "Send på e-post"}
+                        </button>
+                        <button className="lenke" disabled={h.opptatt} onClick={() => void trekkTilbake(i)}>
+                          Trekk tilbake
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <form
+        ref={skjema}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void inviter(true);
+        }}
+        className="rad"
+        style={{ marginTop: 16, alignItems: "end" }}
+      >
         <label>
           Inviter e-post
           <input type="email" required value={epost} onChange={(e) => settEpost(e.target.value)} />
@@ -1747,16 +1840,35 @@ function Medlemmer() {
         </label>
         <label>
           <button className="primar" disabled={h.opptatt}>
-            Lag invitasjon
+            Send invitasjon
           </button>
         </label>
       </form>
+      <p className="liten dempet">
+        Invitasjonen sendes på e-post fra Admin Konsoll, med en knapp som tar den imot. Den gjelder i 7 dager. Vil du heller sende lenken selv?{" "}
+        <button type="button" className="lenke" disabled={h.opptatt} onClick={() => skjema.current?.reportValidity() && void inviter(false)}>
+          Lag bare lenken
+        </button>
+      </p>
       <p className="liten dempet">Ansatte inviteres fra ansattkortet (Personal → Ansatte), så de kobles til timene og vaktene sine.</p>
-      {lenke && (
-        <div className="melding ok">
-          Send denne lenken til personen. Den gjelder i 7 dager og bare for e-postadressen du skrev inn:
-          <br />
-          <code className="hemmelig">{lenke}</code>
+      {invitert && (
+        <div className="melding ok" role="status">
+          {invitert.til ? (
+            <>
+              Invitasjonen er sendt{invitert.igjen ? " på nytt" : ""} til <strong>{invitert.til}</strong>. Den gjelder i 7 dager
+              {invitert.igjen ? ", og den forrige lenken virker ikke lenger" : ""}.
+              <details className="invitasjon-lenke">
+                <summary>Vis lenken, om du vil sende den selv også</summary>
+                <code className="hemmelig">{invitert.lenke}</code>
+              </details>
+            </>
+          ) : (
+            <>
+              Send denne lenken til personen. Den gjelder i 7 dager og bare for e-postadressen du skrev inn:
+              <br />
+              <code className="hemmelig">{invitert.lenke}</code>
+            </>
+          )}
         </div>
       )}
       <Feil melding={h.feil} />

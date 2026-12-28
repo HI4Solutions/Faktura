@@ -21,6 +21,7 @@ import { kiTilkoblinger, oauthBeskrivelser, oauthOffentlig } from "./oauth.js";
 import { mcpRuter } from "./mcp.js";
 import { rapportRuter } from "./rapporter.js";
 import { resendWebhook } from "./resendWebhook.js";
+import { invitasjonslenke, leggInvitasjonIKo } from "./invitasjonEpost.js";
 import { diskRuter, googleCallback } from "./googleDisk.js";
 import { pushRuter } from "./push.js";
 import { ehfFilnavn, ehfHindring, lagEhf } from "./ehf.js";
@@ -657,13 +658,46 @@ export function lagApi() {
       path: ["tilgangsrolle_id"],
     });
 
+  // Invitasjonene (0148_invitasjon_epost.sql): på e-post (send_epost, «Send invitasjon»), eller bare
+  // lenken, som den som inviterer sender selv. Lenken er med i svaret begge ganger. Lista viser dem
+  // som ikke er tatt imot, med hvordan det gikk med e-posten; en kan sendes på nytt (ny lenke) eller
+  // trekkes tilbake. Ansatte inviteres fra ansattkortet (ansatte.ts).
+  org.get("/invitasjoner", async (c) =>
+    c.json(await bruk(c, async (db) => (await en<{ r: unknown[] }>(db, "select faktura.org_invitasjoner($1) as r", [orgId(c)]))!.r)),
+  );
+
   org.post("/invitasjoner", async (c) => {
-    const b = await kropp(c, rolleValg(["admin", "fakturerer", "regnskap", "les", "tilpasset"]).and(z.object({ epost: z.string().email() })));
-    const token = await bruk(
+    const b = await kropp(
       c,
-      async (db) => (await en(db, "select faktura.inviter_medlem($1, $2, $3, $4) as t", [orgId(c), b.epost, b.rolle, b.tilgangsrolle_id ?? null]))!.t,
+      rolleValg(["admin", "fakturerer", "regnskap", "les", "tilpasset"]).and(z.object({ epost: z.string().email(), send_epost: z.boolean().optional() })),
     );
-    return c.json({ lenke: `${config.appUrl}/invitasjon/${token}` }, 201);
+    const verdier = [orgId(c), b.epost, b.rolle, b.tilgangsrolle_id ?? null];
+    if (!b.send_epost) {
+      const token = await bruk(c, async (db) => (await en<{ t: string }>(db, "select faktura.inviter_medlem($1, $2, $3, $4) as t", verdier))!.t);
+      return c.json({ lenke: invitasjonslenke(token), sendt_til: null }, 201);
+    }
+    const r = await bruk(
+      c,
+      async (db) =>
+        (await en<{ invitasjon_id: string; token: string; epost_id: string }>(db, "select * from faktura.inviter_paa_epost($1, $2, $3, $4)", verdier))!,
+    );
+    await leggInvitasjonIKo(c.get("bruker").id, r.epost_id, r.token);
+    return c.json({ id: r.invitasjon_id, lenke: invitasjonslenke(r.token), sendt_til: b.epost.trim().toLowerCase() }, 201);
+  });
+
+  org.post("/invitasjoner/:inv/send", async (c) => {
+    const inv = uuid.parse(c.req.param("inv"));
+    const r = await bruk(
+      c,
+      async (db) => (await en<{ token: string; epost_id: string; til: string }>(db, "select * from faktura.send_invitasjon_igjen($1, $2)", [orgId(c), inv]))!,
+    );
+    await leggInvitasjonIKo(c.get("bruker").id, r.epost_id, r.token);
+    return c.json({ lenke: invitasjonslenke(r.token), sendt_til: r.til });
+  });
+
+  org.delete("/invitasjoner/:inv", async (c) => {
+    await bruk(c, (db) => db.query("select faktura.trekk_invitasjon($1, $2)", [orgId(c), uuid.parse(c.req.param("inv"))]));
+    return c.body(null, 204);
   });
 
   org.patch("/medlemmer/:bruker", async (c) => {
