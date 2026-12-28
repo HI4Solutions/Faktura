@@ -1806,9 +1806,12 @@ og advarslene, timene per uke og ekstratimene får bare de som ser de ansatte.
   fra OAuth. De går som brukeren (`app.bruker_id`, med de samme RLS-reglene), i én av
   organisasjonene tilkoblingen gjelder om gangen (argumentet `organisasjon` når den gjelder flere),
   og API-et setter `app.mcp_tilkobling`, så revisjonsloggen viser hvilken tilkobling som gjorde
-  endringen. Verktøyene leser, og lager bare kunder og fakturautkast; ingenting sendes. Tokenene og
-  kodene er lagret som SHA-256 (`0144_mcp.sql`), og organisasjonene til tilkoblingene står i
-  `oauth_tilkobling_organisasjoner` (`0145_mcp_flere_organisasjoner.sql`).
+  endringen. Med `faktura:utkast` lager og endrer verktøyene kunder, produkter og utkast. Bare med
+  `faktura:send` sender de til kundene (de samme funksjonene i databasen og den samme køen som appen),
+  og hver utsending telles av `faktura.mcp_utsending`: høyst 100 i døgnet per tilkobling
+  (`0149_mcp_sending.sql`). Tokenene og kodene er lagret som SHA-256 (`0144_mcp.sql`), og
+  organisasjonene til tilkoblingene står i `oauth_tilkobling_organisasjoner`
+  (`0145_mcp_flere_organisasjoner.sql`).
 
 ### Misbruksvern uten BankID
 

@@ -7,7 +7,7 @@ import { api, hent } from "../api";
 import { Feil, useData, useHandling } from "../felles";
 import { dato } from "../format";
 
-export type Tilgang = "faktura:les" | "faktura:utkast" | "rapporter:les";
+export type Tilgang = "faktura:les" | "faktura:utkast" | "faktura:send" | "rapporter:les";
 
 // Tilgangene slik brukeren ser dem (samtykkesiden og listen under).
 export const TILGANGSTEKST: Record<Tilgang, { navn: string; kort: string; tekst: string }> = {
@@ -17,9 +17,15 @@ export const TILGANGSTEKST: Record<Tilgang, { navn: string; kort: string; tekst:
     tekst: "Fakturaene, kundene, produktene, nøkkeltallene og rapportene i Faktura.",
   },
   "faktura:utkast": {
-    navn: "Lage kunder og fakturautkast",
+    navn: "Lage kunder, produkter og fakturautkast",
     kort: "lage utkast",
-    tekst: "Assistenten sender, endrer og sletter aldri noe. Utkastene ser du over og sender selv i appen.",
+    tekst: "Lage og endre kunder, produkter og fakturautkast, og slette utkast. Med bare denne sender assistenten ingenting: utkastene ser du over og sender selv i appen.",
+  },
+  "faktura:send": {
+    navn: "Sende fakturaer",
+    kort: "sende",
+    tekst:
+      "Sende fakturaer, kreditnotaer og påminnelser rett til kundene dine, lage gjentakende fakturaer og registrere betalinger. Det som er sendt, kan ikke trekkes tilbake. Assistenten blir bedt om å spørre deg først, og kan sende høyst 100 ganger i døgnet.",
   },
   "rapporter:les": {
     navn: "Lese de andre rapportene",
@@ -126,8 +132,9 @@ export function KiTilkoblinger() {
       <h2 style={{ marginTop: 0 }}>KI-tilkoblinger</h2>
       <p className="dempet liten">
         Koble Claude, ChatGPT eller en annen KI-assistent til Admin Konsoll, så kan du spørre den om fakturaene, kundene og rapportene dine,
-        og be den lage fakturautkast. Assistenten sender aldri noe: utkastene ser du over og sender selv her i appen. Tilkoblingen gjelder
-        organisasjonene du krysser av for (én, flere eller alle), og assistenten ser bare det du selv har tilgang til.
+        og be den lage kunder, produkter og fakturautkast. Krysser du av for å sende fakturaer, kan den også sende fakturaer, kreditnotaer og
+        påminnelser, sette opp gjentakende fakturaer og registrere betalinger; ellers sender den ingenting, og utkastene sender du selv her i
+        appen. Tilkoblingen gjelder organisasjonene du krysser av for (én, flere eller alle), og assistenten ser bare det du selv har tilgang til.
       </p>
 
       <h3>Slik kobler du til</h3>

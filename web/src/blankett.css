@@ -168,6 +168,10 @@ html.blankett-side, html.blankett-side body { background: #e6eaf4; }
 .blankett fieldset.org-valg .org-liste.mange { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; border-top: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); padding-block: 6px; }
 .blankett fieldset.modul-valg label.av { cursor: default; }
 .blankett fieldset.modul-valg input[type="checkbox"]:disabled { cursor: default; border-color: var(--ink-line); }
+/* Å sende fakturaer når kundene: krysset står i stempelfargen. */
+.blankett fieldset.modul-valg label.advarsel strong { color: var(--stamp); }
+.blankett fieldset.modul-valg label.advarsel input[type="checkbox"] { border-color: var(--stamp); }
+.blankett fieldset.modul-valg label.advarsel input[type="checkbox"]:checked::before { color: var(--stamp); }
 .blankett fieldset.reg-valg strong { font-weight: 600; }
 .blankett fieldset.reg-valg .dempet { color: var(--muted); font-size: 13.5px; }
 
