@@ -614,6 +614,7 @@ const tingNavn: Record<string, string> = {
   betalinger: "betaling",
   integrasjoner: "integrasjon",
   org_tilgang: "regnskapsførertilgang",
+  innkommende_krediteringer: "kobling av innkommende kreditnota",
 };
 const stor = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function aktivitetTekst(a: { handling: string; tabell: string | null; felt: string[] | null; status: string | null }) {

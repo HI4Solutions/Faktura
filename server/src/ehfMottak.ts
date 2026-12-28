@@ -8,9 +8,11 @@
 // hentes EHF-fila og innholdet Recommand har tolket. PDF-en lagres i fakturabøtta: den leverandøren
 // la ved, ellers den Recommand lager, ellers en appen lager selv (innkommendePdf.ts), og de andre
 // vedleggene ved siden av. Så lagres raden, og dokumentet merkes som lest hos Recommand, som tar det
-// ut av innboksen der. Til slutt får brukerne som kan registrere betalinger, e-post og push om det
-// som er nytt. Feiler et dokument, hoppes det over og prøves igjen neste gang (det er ikke merket som
-// lest): filene og raden tåler å bli lagret to ganger, og varselet sendes bare én gang (varslet).
+// ut av innboksen der. En kreditnota kobles i databasen til fakturaen den krediterer, når raden
+// lagres (0150_innkommende_kreditering.sql). Til slutt får brukerne som kan registrere betalinger,
+// e-post og push om det som er nytt. Feiler et dokument, hoppes det over og prøves igjen neste gang
+// (det er ikke merket som lest): filene og raden tåler å bli lagret to ganger, og varselet sendes
+// bare én gang (varslet).
 import { createHash } from "node:crypto";
 import { config } from "./config.js";
 import { alle, en, somSystem, type Db } from "./db.js";
@@ -277,11 +279,30 @@ async function hentEtDokument(orgId: string, k: { nokkel: RecommandNokkel; fra: 
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// Linja om én faktura i e-posten og push-varselet.
-export function omtale(f: { type: string; leverandor: string; fakturanummer: string | null; belop: number | string; valuta: string; forfallsdato: string | null }) {
-  const belop = `${kr(Number(f.belop))} ${f.valuta === "NOK" ? "kr" : f.valuta}`;
+// Linja om én faktura i e-posten og push-varselet. kreditert: det som er kreditert av fakturaen;
+// koblet_til: fakturaene kreditnotaen krediterer (0150_innkommende_kreditering.sql).
+export function omtale(f: {
+  type: string;
+  leverandor: string;
+  fakturanummer: string | null;
+  belop: number | string;
+  valuta: string;
+  forfallsdato: string | null;
+  kreditert?: number | string | null;
+  koblet_til?: string[] | null;
+}) {
+  const valuta = f.valuta === "NOK" ? "kr" : f.valuta;
   const hva = f.type === "kreditnota" ? "Kreditnota" : "Faktura";
-  return `${hva}${f.fakturanummer ? ` ${f.fakturanummer}` : ""} fra ${f.leverandor}: ${belop}${f.type === "faktura" && f.forfallsdato ? `, forfall ${dato(f.forfallsdato)}` : ""}`;
+  let tillegg = "";
+  if (f.type === "kreditnota") {
+    if (f.koblet_til?.length) tillegg = `, krediterer faktura ${f.koblet_til.join(", ")}`;
+    else if (f.koblet_til) tillegg = ", ikke koblet til en faktura";
+  } else {
+    const kreditert = Number(f.kreditert ?? 0);
+    if (kreditert > 0 && kreditert >= Number(f.belop)) tillegg = ", kreditert i sin helhet";
+    else tillegg = `${f.forfallsdato ? `, forfall ${dato(f.forfallsdato)}` : ""}${kreditert > 0 ? `, kreditert ${kr(kreditert)} ${valuta}` : ""}`;
+  }
+  return `${hva}${f.fakturanummer ? ` ${f.fakturanummer}` : ""} fra ${f.leverandor}: ${kr(Number(f.belop))} ${valuta}${tillegg}`;
 }
 
 // E-post og push om de nye fakturaene som ikke er varslet. Én e-post per bruker for alt som kom i
@@ -290,8 +311,14 @@ export async function varsleInnkommende(orgId: string) {
   await somSystem(async (db: Db) => {
     const nye = await alle<any>(
       db,
-      `select id, type, leverandor, fakturanummer, belop, valuta, forfallsdato from faktura.innkommende_fakturaer
-        where org_id = $1 and not varslet order by mottatt, id limit 50`,
+      `select i.id, i.type, i.leverandor, i.fakturanummer, i.belop, i.valuta, i.forfallsdato,
+              (select sum(k.belop) from faktura.innkommende_krediteringer k where k.faktura_id = i.id) as kreditert,
+              case when i.type = 'kreditnota' then array(
+                select coalesce(f.fakturanummer, 'uten nummer') from faktura.innkommende_krediteringer k
+                  join faktura.innkommende_fakturaer f on f.id = k.faktura_id
+                 where k.kreditnota_id = i.id order by k.opprettet, f.fakturanummer) end as koblet_til
+         from faktura.innkommende_fakturaer i
+        where i.org_id = $1 and not i.varslet order by i.mottatt, i.id limit 50`,
       [orgId],
     );
     if (!nye.length) return;

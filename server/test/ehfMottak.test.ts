@@ -84,6 +84,12 @@ describe("tolkingen av det Recommand sender", () => {
       parsed: { creditNoteNumber: "K-7", invoiceReferences: [{ id: "2027-118" }], seller: { name: "Kontorrekvisita AS" }, totals: { taxInclusiveAmount: "250.00" } },
     });
     expect(k).toMatchObject({ type: "kreditnota", fakturanummer: "K-7", krediterer: "2027-118", belop: 250, kid: null, kontonr: null });
+
+    // Med koblingene: det som er kreditert av fakturaen, og fakturaene kreditnotaen krediterer.
+    expect(omtale({ ...f, belop: "1250.00", kreditert: "250.00" })).toBe("Faktura 2027-118 fra Kontorrekvisita AS: 1 250,00 kr, forfall 03.01.2027, kreditert 250,00 kr");
+    expect(omtale({ ...f, belop: "1250.00", kreditert: "1250.00" })).toBe("Faktura 2027-118 fra Kontorrekvisita AS: 1 250,00 kr, kreditert i sin helhet");
+    expect(omtale({ ...k, koblet_til: ["2027-118", "2027-119"] })).toBe("Kreditnota K-7 fra Kontorrekvisita AS: 250,00 kr, krediterer faktura 2027-118, 2027-119");
+    expect(omtale({ ...k, koblet_til: [] })).toBe("Kreditnota K-7 fra Kontorrekvisita AS: 250,00 kr, ikke koblet til en faktura");
   });
 
   it("lager en PDF når ingen annen finnes, også over flere sider", async () => {
@@ -274,8 +280,10 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-mottak via Recommand", () => {
 
     // Én e-post til eieren om de tre nye (ikke den som lå der før mottak ble slått på), ingen til den som bare leser.
     expect(sendt.map((m) => [m.til, m.emne])).toEqual([[["ehfmottak@server.test"], "3 nye EHF-fakturaer til EHF Mottak AS"]]);
-    expect(sendt[0].tekst).toContain(`- Faktura 2027-118 fra Kontorrekvisita AS: 1 250,00 kr, forfall ${norsk(forfalt)}`);
-    expect(sendt[0].tekst).toContain("- Kreditnota 2027-K1 fra Kontorrekvisita AS: 250,00 kr");
+    // Kreditnotaen er koblet til fakturaen den krediterer, og det står i e-posten.
+    expect(sendt[0].tekst).toContain(`- Faktura 2027-118 fra Kontorrekvisita AS: 1 250,00 kr, forfall ${norsk(forfalt)}, kreditert 250,00 kr\n`);
+    expect(sendt[0].tekst).toContain("- Kreditnota 2027-K1 fra Kontorrekvisita AS: 250,00 kr, krediterer faktura 2027-118\n");
+    expect(sendt[0].tekst).toContain(`- Faktura 2027-200 fra Strøm & Nett AS: 990,50 kr, forfall ${norsk(omEnMaaned)}\n`);
     expect(sendt[0].tekst).toContain(`${config.appUrl}/innkommende?org=${org}`);
     expect(sendt[0].tekst).not.toContain("2026-001");
 
@@ -336,6 +344,78 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-mottak via Recommand", () => {
     expect((await api("GET", `/api/org/${org}/innkommende/${id}/pdf`, undefined, fremmed)).status).toBe(404);
   });
 
+  it("kobler kreditnotaene til fakturaene de krediterer, og lar dem som kan registrere betalinger, rette koblingen", async () => {
+    const liste = async () => (await api("GET", `/api/org/${org}/innkommende`)).data;
+    const detalj = async (id: string, hvem = eier) => (await api("GET", `/api/org/${org}/innkommende/${id}`, undefined, hvem)).data;
+    const nr = (l: any, n: string) => l.fakturaer.find((x: any) => x.fakturanummer === n);
+    const antall = async () => (await api("GET", `/api/org/${org}/innkommende/antall`)).data;
+    let l = await liste();
+    const [f1, k1, f3, gammel] = ["2027-118", "2027-K1", "2027-200", "2026-001"].map((n) => nr(l, n));
+    // Kreditnotaen som kom sammen med fakturaen, er koblet av seg selv: 250 av 1 250 kr er kreditert.
+    expect([f1, k1, f3].map((x) => Number(x.kreditert))).toEqual([250, 250, 0]);
+    let d = await detalj(f1.id, leser);
+    expect(Number(d.kreditert)).toBe(250);
+    expect(d.krediteringer).toEqual([expect.objectContaining({ id: k1.id, type: "kreditnota", fakturanummer: "2027-K1", belop: 250, automatisk: true, av: null })]);
+    expect(d).not.toHaveProperty("kobling_endret");
+    const dk = await detalj(k1.id, leser);
+    expect(dk.krediteringer).toEqual([expect.objectContaining({ id: f1.id, type: "faktura", fakturanummer: "2027-118", dokument_belop: 1250, belop: 250 })]);
+    // Hele kreditnotaen er koblet: ingenting mer å koble den til.
+    expect(dk.kandidater).toEqual([]);
+
+    // En kreditnota til for resten: fakturaen er kreditert i sin helhet og ikke ubetalt lenger.
+    const selger = { name: "Kontorrekvisita AS", enterpriseNumber: "974760673" };
+    svarInnboks = () => json(200, { success: true, documents: innboks });
+    innboks = [inn("doc_4", "creditNote")];
+    dokumenter = { ...dokumenter, doc_4: { ...innboks[0], xml: "<CreditNote>4</CreditNote>", parsed: { creditNoteNumber: "2027-K2", issueDate: dag(0), seller: selger, invoiceReferences: [{ id: "2027-118" }], totals: { payableAmount: "1000.00" } } } };
+    pdfer = { doc_4: "kreditnota 2" };
+    sendt.length = 0;
+    expect(await hentEhfMottak(org)).toEqual({ hentet: 1, hoppet_over: 0 });
+    expect(sendt.map((m) => m.emne)).toEqual(["Ny EHF-kreditnota fra Kontorrekvisita AS"]);
+    expect(sendt[0].tekst).toContain("- Kreditnota 2027-K2 fra Kontorrekvisita AS: 1 000,00 kr, krediterer faktura 2027-118\n");
+    expect(await antall()).toEqual({ alle: 5, nye: 4, ubetalte: 2, forfalte: 0, mottak: true });
+    l = await liste();
+    const k2 = nr(l, "2027-K2");
+    expect([Number(nr(l, "2027-118").kreditert), Number(k2.kreditert)]).toEqual([1250, 1000]);
+
+    // Den som bare leser, kan ikke rette koblingene.
+    expect((await api("DELETE", `/api/org/${org}/innkommende/${f1.id}/kobling/${k1.id}`, undefined, leser)).status).toBe(403);
+    expect((await api("POST", `/api/org/${org}/innkommende/${k1.id}/kobling`, { med: gammel.id }, leser)).status).toBe(403);
+
+    // Den første kreditnotaen gjaldt egentlig den gamle fakturaen: koblingen fjernes, og fakturaen har
+    // 250 kr igjen å betale.
+    expect((await api("DELETE", `/api/org/${org}/innkommende/${f1.id}/kobling/${k1.id}`)).status).toBe(204);
+    expect((await api("DELETE", `/api/org/${org}/innkommende/${f1.id}/kobling/${k1.id}`)).status).toBe(404);
+    expect(await antall()).toMatchObject({ ubetalte: 3, forfalte: 1 });
+    // Den kan kobles til fakturaene fra samme leverandør som har noe igjen, først den den viser til.
+    const kandidater = (await detalj(k1.id)).kandidater;
+    expect(kandidater.map((x: any) => [x.fakturanummer, Number(x.ledig), x.viser_til])).toEqual([
+      ["2027-118", 250, true],
+      ["2027-200", 990.5, false],
+      ["2026-001", 100, false],
+    ]);
+    // Uten beløp: så mye som går (den gamle fakturaen er på 100 kr).
+    expect((await api("POST", `/api/org/${org}/innkommende/${k1.id}/kobling`, { med: gammel.id })).data).toEqual({ belop: 100 });
+    expect(await antall()).toMatchObject({ ubetalte: 2, forfalte: 1 });
+    // Med beløpet, høyst det som er igjen av kreditnotaen (150 kr); fakturaen kan komme først.
+    expect((await api("POST", `/api/org/${org}/innkommende/${f1.id}/kobling`, { med: k1.id, belop: 200 })).data.error).toContain("høyst 150,00");
+    expect((await api("POST", `/api/org/${org}/innkommende/${f1.id}/kobling`, { med: k1.id, belop: 0 })).status).toBe(400);
+    expect((await api("POST", `/api/org/${org}/innkommende/${f1.id}/kobling`, { med: k1.id, belop: 150 })).data).toEqual({ belop: 150 });
+    expect((await api("POST", `/api/org/${org}/innkommende/${f1.id}/kobling`, { med: k1.id })).status).toBe(409);
+    expect((await api("POST", `/api/org/${org}/innkommende/${k1.id}/kobling`, { med: k2.id })).data.error).toContain("En kreditnota kobles til en faktura");
+    expect((await api("POST", `/api/org/${org}/innkommende/${k1.id}/kobling`, { med: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
+    d = await detalj(f1.id);
+    expect(Number(d.kreditert)).toBe(1150);
+    expect(d.krediteringer.map((x: any) => [x.fakturanummer, x.belop, x.automatisk])).toEqual([
+      ["2027-K2", 1000, true],
+      ["2027-K1", 150, false],
+    ]);
+    expect(await antall()).toMatchObject({ ubetalte: 2, forfalte: 1 });
+
+    // En annen organisasjon kan ikke koble.
+    const fremmed = "Bearer test:uid-ehfmottak-x:ehfmottak-x@server.test:mfa";
+    expect((await api("POST", `/api/org/${org}/innkommende/${f1.id}/kobling`, { med: k2.id }, fremmed)).status).toBe(404);
+  });
+
   it("ser etter nye hvert tiende minutt, og når noen ber om det", async () => {
     await somSystem((db) => db.query("update faktura.ehf_mottak set forsokt = now() - interval '11 minutes' where org_id = $1", [org]));
     const n = ko.length;
@@ -359,8 +439,8 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-mottak via Recommand", () => {
     expect((await api("GET", `/api/org/${org}/ehf`)).data).toMatchObject({ mottak: false, tar_imot: false, mottak_status: "aktiv" });
     // Fakturaene som kom, står.
     expect((await api("GET", `/api/org/${org}/innkommende`)).data).toMatchObject({ mottak: { paa: false } });
-    expect((await api("GET", `/api/org/${org}/innkommende`)).data.fakturaer.length).toBe(4);
+    expect((await api("GET", `/api/org/${org}/innkommende`)).data.fakturaer.length).toBe(5);
     const lagret = await somSystem((db) => en(db, "select count(*)::int as n from faktura.innkommende_fakturaer where org_id = $1", [org]));
-    expect(lagret!.n).toBe(4);
+    expect(lagret!.n).toBe(5);
   });
 });
