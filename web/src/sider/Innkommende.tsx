@@ -2,6 +2,11 @@
 // (server/src/ehfMottak.ts og innkommendeRuter.ts). Organisasjonen slår på mottak under
 // Innstillinger → Faktura → EHF. En faktura er ny til noen har åpnet den; da lyser merket på fanen
 // og på Fakturaer i menyen. Ubetalte fakturaer har et merke til noen merker dem som betalt.
+//
+// Kreditnotaene kobles av seg selv til fakturaene de krediterer (0150_innkommende_kreditering.sql):
+// en faktura som er kreditert i sin helhet, er kreditert og ikke ubetalt, og en som er kreditert
+// delvis, har resten igjen å betale. De som kan registrere betalinger, kobler og fjerner koblinger
+// for hånd når det ikke traff.
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, hent } from "../api";
@@ -29,6 +34,30 @@ type Rad = {
   betalt: string | null;
   har_pdf: boolean;
   vedlegg: number;
+  // Fakturaen: det kreditnotaene krediterer av den. Kreditnotaen: det den krediterer av fakturaene.
+  kreditert: number;
+};
+// En kobling: den andre (kreditnotaen eller fakturaen), og beløpet som krediteres.
+type Kobling = {
+  id: string;
+  type: "faktura" | "kreditnota";
+  fakturanummer: string | null;
+  fakturadato: string | null;
+  dokument_belop: number;
+  belop: number;
+  automatisk: boolean;
+  av: string | null;
+};
+// Det som kan kobles for hånd, med det som er ledig (igjen av fakturaen, eller ikke koblet av kreditnotaen).
+type Kandidat = {
+  id: string;
+  type: "faktura" | "kreditnota";
+  fakturanummer: string | null;
+  fakturadato: string | null;
+  belop: number;
+  betalt: string | null;
+  ledig: number;
+  viser_til: boolean;
 };
 type Liste = {
   nye: number;
@@ -51,6 +80,8 @@ type Detalj = Omit<Rad, "vedlegg"> & {
   pdf_kilde: "vedlagt" | "recommand" | "laget" | null;
   har_xml: boolean;
   betalt_av_navn: string | null;
+  krediteringer: Kobling[];
+  kandidater: Kandidat[];
 };
 
 // --- Hjelpere ---------------------------------------------------------------------------------
@@ -67,20 +98,44 @@ function naar(iso: string) {
   return d === iDag() ? `i dag kl. ${klokka.format(t)}` : `${dato(d)} kl. ${klokka.format(t)}`;
 }
 
-// Merket for betalingen: kreditnota, betalt, forfalt eller ubetalt.
-export function betalingsmerke(f: { type: string; betalt: string | null; forfallsdato: string | null }) {
+const sum = (n: number, valuta: string) => `${kr(n)} ${valuta === "NOK" ? "kr" : valuta}`;
+const rund = (n: number) => Math.round(n * 100) / 100;
+type Belop = { type: string; belop: number; kreditert: number; betalt: string | null };
+
+// Kreditert i sin helhet: kreditnotaene dekker hele fakturaen, så det er ingenting å betale.
+export const helKreditert = (f: Belop) => f.type === "faktura" && f.kreditert > 0 && f.kreditert >= f.belop;
+// Ubetalt: en faktura som ikke er betalt og ikke er kreditert i sin helhet (som tellingen i API-et).
+export const erUbetalt = (f: Belop) => f.type === "faktura" && !f.betalt && !helKreditert(f);
+// Det som står igjen å betale når kreditnotaene er trukket fra.
+export const aBetale = (f: Belop) => (f.kreditert > 0 ? Math.max(0, rund(f.belop - f.kreditert)) : f.belop);
+// Det som er ledig: igjen å kreditere av fakturaen, eller ikke koblet av kreditnotaen.
+const ledig = (f: Belop) => Math.max(0, rund(f.type === "faktura" ? f.belop - f.kreditert : Math.abs(f.belop) - f.kreditert));
+
+// Merket for betalingen: kreditnota, betalt, kreditert, forfalt eller ubetalt.
+export function betalingsmerke(f: Belop & { forfallsdato: string | null }) {
   if (f.type === "kreditnota") return { tekst: "Kreditnota", klasse: "merke-noytral" };
   if (f.betalt) return { tekst: "Betalt", klasse: "merke-ok" };
+  if (helKreditert(f)) return { tekst: "Kreditert", klasse: "merke-noytral" };
   if (f.forfallsdato && f.forfallsdato < iDag()) return { tekst: "Forfalt", klasse: "merke-fare" };
   return { tekst: "Ubetalt", klasse: "merke-advarsel" };
 }
 
+// Merket for krediteringen ved siden av: delvis kreditert (eller kreditert, når fakturaen også er
+// betalt), og kreditnotaen som ikke er koblet til en faktura.
+export function kreditmerke(f: Belop) {
+  if (f.type === "kreditnota") return f.kreditert > 0 ? null : { tekst: "Ikke koblet", klasse: "merke-noytral" };
+  if (!(f.kreditert > 0) || (helKreditert(f) && !f.betalt)) return null;
+  return { tekst: helKreditert(f) ? "Kreditert" : "Delvis kreditert", klasse: "merke-noytral" };
+}
+
 function Merker({ f }: { f: Rad }) {
   const m = betalingsmerke(f);
+  const k = kreditmerke(f);
   return (
     <span className="innkommende-merker">
       {f.ny && <span className="merke merke-info merke-lyser">Ny</span>}
       <span className={`merke ${m.klasse}`}>{m.tekst}</span>
+      {k && <span className={`merke ${k.klasse}`}>{k.tekst}</span>}
     </span>
   );
 }
@@ -194,7 +249,7 @@ export function Innkommende() {
     );
   const { fakturaer, mottak, nye, ubetalte } = liste.data;
   const rader = fakturaer.filter((f) =>
-    filter === "ubetalte" ? f.type === "faktura" && !f.betalt : filter === "betalte" ? !!f.betalt : filter === "kreditnotaer" ? f.type === "kreditnota" : true,
+    filter === "ubetalte" ? erUbetalt(f) : filter === "betalte" ? !!f.betalt : filter === "kreditnotaer" ? f.type === "kreditnota" : true,
   );
   const apneRad = (id: string) => sett("id", id);
 
@@ -289,7 +344,7 @@ export function Innkommende() {
         </>
       )}
       <Dialog apen={!!valgt} lukk={() => sett("id", null)} tittel={fakturaer.find((f) => f.id === valgt)?.leverandor ?? "Faktura"} bred>
-        {valgt && <Detaljer key={valgt} id={valgt} kanBetale={liste.data.kan_betale} endret={() => void liste.last()} />}
+        {valgt && <Detaljer key={valgt} id={valgt} kanBetale={liste.data.kan_betale} endret={() => void liste.last()} apne={apneRad} />}
       </Dialog>
     </>
   );
@@ -328,7 +383,7 @@ function Mottaksstatus({ mottak, admin }: { mottak: Liste["mottak"]; admin: bool
   );
 }
 
-function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; endret: () => void }) {
+function Detaljer({ id, kanBetale, endret, apne: apneAnnen }: { id: string; kanBetale: boolean; endret: () => void; apne: (id: string) => void }) {
   const { org } = useKonto();
   const sti = `/org/${org!.id}/innkommende/${id}`;
   const d = useData(() => hent<Detalj>(sti), [sti]);
@@ -361,6 +416,15 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
     }
   };
   const m = betalingsmerke(f);
+  const km = kreditmerke(f);
+  const hel = helKreditert(f);
+  const rest = aBetale(f);
+  // Etter at en kobling er laget eller fjernet: fakturaen, lista og merkene i menyen på nytt.
+  const koblingEndret = () => {
+    void d.last();
+    endret();
+    innkommendeEndret();
+  };
   const felt: [string, string | null][] = [
     ["Leverandør", `${f.leverandor}${f.leverandor_orgnr ? ` (org.nr. ${orgnr(f.leverandor_orgnr)})` : ""}`],
     [f.type === "kreditnota" ? "Kreditnota" : "Fakturanummer", f.fakturanummer],
@@ -374,8 +438,9 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
   return (
     <div className="innkommende-detalj">
       <div className="innkommende-info">
-        <p>
+        <p className="innkommende-merker innkommende-merker-detalj">
           <span className={`merke ${m.klasse}`}>{m.tekst}</span>
+          {km && <span className={`merke ${km.klasse}`}>{km.tekst}</span>}
           {f.betalt && (
             <span className="dempet liten">
               {" "}
@@ -399,13 +464,28 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
           <div className="innkommende-betaling">
             <h3>Betaling</h3>
             <dl className="innkommende-felt">
+              {f.kreditert > 0 && (
+                <>
+                  <div>
+                    <dt>Fakturabeløp</dt>
+                    <dd>{sum(f.belop, f.valuta)}</dd>
+                  </div>
+                  <div>
+                    <dt>Kreditert</dt>
+                    <dd>− {sum(Math.min(f.kreditert, f.belop), f.valuta)}</dd>
+                  </div>
+                </>
+              )}
               <div>
                 <dt>Å betale</dt>
                 <dd>
-                  <strong>
-                    {belop(f)} {f.valuta === "NOK" ? "kr" : ""}
-                  </strong>{" "}
-                  <Kopier verdi={f.belop.toFixed(2).replace(".", ",")} navn="beløpet" />
+                  {hel ? (
+                    <strong>Ingenting, kreditert i sin helhet</strong>
+                  ) : (
+                    <>
+                      <strong>{sum(rest, f.valuta)}</strong> <Kopier verdi={rest.toFixed(2).replace(".", ",")} navn="beløpet" />
+                    </>
+                  )}
                 </dd>
               </div>
               {f.forfallsdato && (
@@ -442,7 +522,7 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
                 <button type="button" className="lenke" disabled={h.opptatt} onClick={() => betal(null)}>
                   Ikke betalt likevel
                 </button>
-              ) : (
+              ) : hel ? null : (
                 <div className="innkommende-betal">
                   <label>
                     Betalt
@@ -455,13 +535,8 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
               ))}
           </div>
         )}
-        {f.type === "kreditnota" && (
-          <p>
-            Kreditert: <strong>{belop(f)}</strong>
-            {f.valuta === "NOK" ? " kr" : ""}
-          </p>
-        )}
         <Feil melding={h.feil} />
+        <Kreditering key={`${f.kreditert}-${f.krediteringer.length}`} f={f} kanBetale={kanBetale} apne={apneAnnen} endret={koblingEndret} />
 
         {f.linjer.length > 0 && (
           <details className="innkommende-linjer">
@@ -520,6 +595,144 @@ function Detaljer({ id, kanBetale, endret }: { id: string; kanBetale: boolean; e
           {pdf.data ? <iframe src={pdf.data.url} title={`PDF: ${f.leverandor}`} /> : pdf.feil ? <Feil melding={pdf.feil} /> : <Laster />}
         </div>
       )}
+    </div>
+  );
+}
+
+// Koblingene mellom kreditnotaen og fakturaene: hva som er kreditert, av hvem, og (for dem som kan
+// registrere betalinger) koble til en annen eller fjerne en kobling som er feil.
+function Kreditering({ f, kanBetale, apne, endret }: { f: Detalj; kanBetale: boolean; apne: (id: string) => void; endret: () => void }) {
+  const { org } = useKonto();
+  const sti = `/org/${org!.id}/innkommende/${f.id}`;
+  const h = useHandling();
+  const kreditnota = f.type === "kreditnota";
+  const igjen = ledig(f);
+  const maksFor = (k: Kandidat | undefined) => (k ? rund(Math.min(k.ledig, igjen)) : 0);
+  // Skjemaet er åpent for en kreditnota som ikke er koblet; ellers bak en knapp.
+  const [apent, settApent] = useState(kreditnota && f.kreditert === 0);
+  const [med, settMed] = useState(f.kandidater[0]?.id ?? "");
+  const valgt = f.kandidater.find((k) => k.id === med) ?? f.kandidater[0];
+  const maks = maksFor(valgt);
+  const [tekst, settTekst] = useState(maks ? maks.toFixed(2).replace(".", ",") : "");
+  const velg = (id: string) => {
+    settMed(id);
+    settTekst(maksFor(f.kandidater.find((k) => k.id === id)).toFixed(2).replace(".", ","));
+  };
+  const tall = Number(tekst.replace(/[\s\u00a0]/g, "").replace(",", "."));
+  const kanKobles = kanBetale && f.kandidater.length > 0;
+  if (!kreditnota && f.krediteringer.length === 0 && !kanKobles) return null;
+
+  const navn = (k: { type: string; fakturanummer: string | null }) => `${k.type === "kreditnota" ? "Kreditnota" : "Faktura"} ${k.fakturanummer ?? "uten nummer"}`;
+  const koble = async () => {
+    const ok = await h.kjor(async () => {
+      await api("POST", `${sti}/kobling`, { med: valgt!.id, belop: tall });
+      return true;
+    });
+    if (ok) endret();
+  };
+  const fjern = async (k: Kobling) => {
+    if (!confirm(`Fjerne koblingen til ${navn(k).toLowerCase()}? ${kreditnota ? "Fakturaen" : "Denne fakturaen"} får beløpet igjen å betale.`)) return;
+    const ok = await h.kjor(async () => {
+      await api("DELETE", `${sti}/kobling/${k.id}`);
+      return true;
+    });
+    if (ok) endret();
+  };
+
+  const liste = f.krediteringer.length > 0 && (
+    <ul className="innkommende-koblinger">
+      {f.krediteringer.map((k) => (
+        <li key={k.id}>
+          <button type="button" className="lenke" onClick={() => apne(k.id)}>
+            {navn(k)}
+          </button>
+          {k.fakturadato ? ` fra ${dato(k.fakturadato)}` : ""}: <strong>{sum(k.belop, f.valuta)}</strong>
+          <span className="dempet liten"> · {k.automatisk ? "koblet av seg selv" : `koblet av ${k.av ?? "en bruker"}`}</span>
+          {kanBetale && (
+            <>
+              {" "}
+              <button type="button" className="lenke liten" disabled={h.opptatt} onClick={() => void fjern(k)}>
+                Fjern
+              </button>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className={kreditnota ? "innkommende-betaling innkommende-kreditering" : "innkommende-kreditering"}>
+      {kreditnota ? (
+        <>
+          <h3>Kreditering</h3>
+          <dl className="innkommende-felt">
+            <div>
+              <dt>Kreditert</dt>
+              <dd>
+                <strong>{sum(Math.abs(f.belop), f.valuta)}</strong>
+              </dd>
+            </div>
+            <div>
+              <dt>Krediterer</dt>
+              <dd>
+                {liste || (
+                  <>
+                    Ikke koblet til en faktura.
+                    {kanBetale && f.kandidater.length === 0 && <span className="dempet"> Ingen fakturaer fra {f.leverandor} har noe igjen å kreditere.</span>}
+                  </>
+                )}
+              </dd>
+            </div>
+            {f.kreditert > 0 && igjen > 0 && (
+              <div>
+                <dt>Ikke koblet</dt>
+                <dd>{sum(igjen, f.valuta)}</dd>
+              </div>
+            )}
+          </dl>
+        </>
+      ) : (
+        liste && (
+          <>
+            <h3>Kreditnotaer</h3>
+            {liste}
+          </>
+        )
+      )}
+      {kanKobles &&
+        (apent ? (
+          <div className="innkommende-koble">
+            <label>
+              {kreditnota ? "Faktura" : "Kreditnota"}
+              <select value={valgt?.id ?? ""} onChange={(e) => velg(e.target.value)}>
+                {f.kandidater.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.fakturanummer ?? "Uten nummer"}
+                    {k.fakturadato ? ` (${dato(k.fakturadato)})` : ""} – {sum(k.ledig, f.valuta)} {k.type === "faktura" ? "igjen" : "ikke koblet"}
+                    {k.betalt ? ", betalt" : ""}
+                    {k.viser_til ? (kreditnota ? " · kreditnotaen viser til denne" : " · viser til denne fakturaen") : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Beløp
+              <input inputMode="decimal" value={tekst} onChange={(e) => settTekst(e.target.value)} aria-describedby={`maks-${f.id}`} />
+            </label>
+            <button type="button" className="primar" disabled={h.opptatt || !(tall > 0) || tall > maks} onClick={() => void koble()}>
+              Koble
+            </button>
+            <p className="dempet liten" id={`maks-${f.id}`}>
+              Høyst {sum(maks, f.valuta)}.
+            </p>
+          </div>
+        ) : (
+          <button type="button" className="lenke" onClick={() => settApent(true)}>
+            {kreditnota ? "Koble til en faktura" : "Koble til en kreditnota"}
+          </button>
+        ))}
+      <Feil melding={h.feil} />
     </div>
   );
 }

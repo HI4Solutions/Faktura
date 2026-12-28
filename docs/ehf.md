@@ -71,11 +71,37 @@ raden tåler å bli lagret to ganger, og varselet sendes bare én gang.
 
 I appen er en innkommende faktura **ny** til noen har åpnet den; da lyser merket på fanen Innkommende og
 på Fakturaer i menyen. Lista har filtrene Alle, Ubetalte, Betalte og Kreditnotaer, og hver faktura har
-et merke for betalingen (Ubetalt, Forfalt, Betalt eller Kreditnota). Fakturaen åpnes med PDF-en,
-linjene, betalingsopplysningene (kontonummer og KID), vedleggene og EHF-fila. De som kan registrere
-betalinger, merker den som betalt (og angrer).
+et merke for betalingen (Ubetalt, Forfalt, Betalt, Kreditert eller Kreditnota). Fakturaen åpnes med
+PDF-en, linjene, betalingsopplysningene (kontonummer og KID), vedleggene og EHF-fila. De som kan
+registrere betalinger, merker den som betalt (og angrer).
 
-Alle som kan lese organisasjonens fakturaer, ser de innkommende (RLS: `kan(org_id, 'les')`); bare
-workeren skriver dem, og betalingen merkes gjennom en funksjon som krever retten til å registrere
-betalinger (`0139_ehf_mottak.sql`, `server/src/ehfMottak.ts`, `server/src/innkommendeRuter.ts`,
-`web/src/sider/Innkommende.tsx`).
+### Kreditnotaer
+
+En kreditnota kobles av seg selv til fakturaen den krediterer, så fakturaen ikke står som ubetalt
+(`0150_innkommende_kreditering.sql`):
+
+- Kreditnotaen viser til fakturaen med fakturanummeret (BillingReference i EHF-fila, «Krediterer
+  faktura» i appen). Den kobles til fakturaen med det nummeret fra **samme leverandør** (samme
+  organisasjonsnummer når begge har det, ellers samme Peppol-adresse, ellers samme navn) og i samme
+  valuta. Mellomrom og store og små bokstaver i nummeret teller ikke.
+- Kommer kreditnotaen før fakturaen, kobles den når fakturaen kommer.
+- Kreditnotaen krediterer så mye som er igjen av fakturaen. Er hele fakturaen kreditert, er den
+  **Kreditert** og ikke ubetalt lenger (heller ikke i tellingen på fanen og i menyen). Er en del
+  kreditert, er den **Delvis kreditert**, og «Å betale» er det som står igjen. Viser kreditnotaen til
+  flere fakturaer, fordeles den på dem i den rekkefølgen den viser til dem.
+- Finnes den samme fakturaen to ganger (sendt på nytt), kobles kreditnotaen til den som ikke er
+  betalt, ellers den eldste.
+- E-posten om det nye sier hvilken faktura kreditnotaen krediterer, og hvor mye av en faktura som er
+  kreditert.
+
+Traff det ikke (kreditnotaen viser feil faktura, eller ingen), kobler de som kan registrere betalinger,
+kreditnotaen til fakturaen selv i detaljene (velg fakturaen eller kreditnotaen og beløpet; uten beløp
+så mye som går), og fjerner en kobling som er feil. Da kobles ikke den kreditnotaen av seg selv
+lenger. En kreditnota som ikke er koblet til noe, har merket **Ikke koblet**. Revisjonsloggen viser
+hvem som koblet og fjernet (`innkommende_krediteringer`); det som ble koblet av seg selv, har ingen
+bruker. Kreditnotaene som kom før dette, ble koblet da migreringen ble kjørt.
+
+Alle som kan lese organisasjonens fakturaer, ser de innkommende og koblingene (RLS:
+`kan(org_id, 'les')`); bare workeren skriver dem, og betalingen og koblingene endres gjennom funksjoner
+som krever retten til å registrere betalinger (`0139_ehf_mottak.sql`, `0150_innkommende_kreditering.sql`,
+`server/src/ehfMottak.ts`, `server/src/innkommendeRuter.ts`, `web/src/sider/Innkommende.tsx`).

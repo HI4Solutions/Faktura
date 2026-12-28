@@ -235,6 +235,11 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   og push til dem som kan registrere betalinger. De ligger under Fakturaer → Innkommende, med
   merke på det som er nytt (til noen har åpnet det) og på det som ikke er betalt. Bare workeren
   skriver dem (`0139_ehf_mottak.sql`, `server/src/ehfMottak.ts`, [ehf.md](ehf.md))
+- `innkommende_krediteringer`: hvor mye hver innkommende kreditnota krediterer av fakturaene. En
+  trigger kobler kreditnotaen til fakturaen den viser til (samme leverandør, valuta og
+  fakturanummer) når den ene eller den andre kommer inn, så en faktura som er kreditert i sin
+  helhet, ikke står som ubetalt. De som kan registrere betalinger, kobler og fjerner for hånd
+  gjennom funksjoner (`0150_innkommende_kreditering.sql`, [ehf.md](ehf.md) «Kreditnotaer»)
 - `banktransaksjoner`: innbetalinger lest fra organisasjonens egne bankkontoer gjennom open
   banking (Enable Banking, type `bank` i `integrasjoner`: egen applikasjon per organisasjon,
   privat nøkkel KMS-kryptert, bare workeren bruker den). Workeren henter på faste tider hver
