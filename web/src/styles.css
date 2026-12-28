@@ -604,6 +604,15 @@ tbody tr.klikkbar:hover { background: var(--aksent-lys); }
 .rolleliste .rolle-antall { margin-top: 6px; }
 .rolleliste .knapper { flex: none; margin: 0; }
 .rolleliste.faste li { background: var(--flate-2); }
+/* Invitasjonene som ikke er tatt imot (Innstillinger → Brukere) */
+.invitasjoner-tittel { margin: 20px 0 4px; font-size: 1rem; }
+.invitasjon-status { display: block; margin-top: 3px; font-weight: 400; }
+.invitasjon-status .merke { vertical-align: 1px; }
+.invitasjon-knapper { white-space: nowrap; }
+.invitasjon-knapper .lenke + .lenke { margin-left: 14px; }
+.invitasjon-lenke { margin-top: 8px; }
+.invitasjon-lenke > summary { cursor: pointer; }
+.invitasjon-lenke code { display: block; margin-top: 6px; }
 .forslag { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
 
 /* Nøkkeltall */

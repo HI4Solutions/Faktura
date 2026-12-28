@@ -66,6 +66,21 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   imot (to ganger, eller i to faner), gir organisasjonen tilbake i stedet for en feil, så lenge man
   er med i den. Utløper invitasjonen før den er tatt imot, er kontoen som andre nye kontoer: den
   meldes og venter på plattformadministratoren
+- Invitasjonen på e-post (`0148_invitasjon_epost.sql`, `server/src/invitasjonEpost.ts`): under
+  Innstillinger → Brukere sender eieren eller administratoren invitasjonen med «Send invitasjon»
+  (`POST /api/org/:id/invitasjoner` med `send_epost`, `inviter_paa_epost`). Workeren sender den fra
+  Admin Konsoll gjennom Resend (oppgaven `invitasjon-epost`), med organisasjonen, rollen, hvem som
+  inviterte og en knapp som tar den imot; svar går til den som inviterte. Lenken lagres ikke (bare
+  hashen): den går i oppgaven og tilbake i svaret, så den kan sendes på annen måte også. «Lag bare
+  lenken» lager lenken uten e-post, som før. E-postene spores som de andre (`invitasjonseposter`;
+  levert, sprett og klage fra Resend i `oppdater_epoststatus`). Under Brukere står invitasjonene som
+  ikke er tatt imot (også de som er utløpt den siste måneden), med hvordan det gikk med den siste
+  e-posten (`GET /api/org/:id/invitasjoner`, `org_invitasjoner`). «Send på nytt» gir en ny lenke som
+  gjelder sju nye dager; den forrige slutter å virke, og en e-post med den som ikke er sendt ennå,
+  sendes ikke (`send_invitasjon_igjen`). «Trekk tilbake» sletter invitasjonen med e-postene
+  (`trekk_invitasjon`). Grensene: én e-post i minuttet og fem i døgnet per invitasjon, og 100 i
+  døgnet per organisasjon. Er adressen alt med i organisasjonen, sendes ingenting. Den inviterte ser
+  e-postene i innsynet sitt (`mine_opplysninger`). Ansatte inviteres som før fra ansattkortet
 - `brukere.godkjent_orgnr`: én godkjenning (`0128_en_godkjenning.sql`). Når
   plattformadministratoren godkjenner en konto som er registrert som organisasjon
   (`registrert_som`, `oppgitt_orgnr`), går den god for organisasjonen også: nummeret lagres her,

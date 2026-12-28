@@ -97,6 +97,8 @@ export type Oppgave =
   | { type: "epost"; til: string[]; emne: string; tekst: string; fra_navn?: string; svar_til?: string }
   // Lenken som bekrefter e-postadressen til en ny konto (koden er laget av API-et).
   | { type: "epostbekreftelse"; bekreftelse_id: string; kode: string }
+  // Invitasjonen på e-post med lenken (invitasjonEpost.ts); lenken lagres ikke, bare hashen.
+  | { type: "invitasjon-epost"; epost_id: string; token: string }
   // Bank (Enable Banking): ny BankID-adresse, fullfør koblingen, hent innbetalinger, koble fra.
   | { type: "bank-auth"; org_id: string; kobling_id: string; app_url?: string } // app_url: domenet BankID sender tilbake til
   | { type: "bank-okt"; org_id: string; kobling_id: string; kode: string; psu?: { ip: string; agent: string } }
@@ -169,6 +171,7 @@ export const OPPGAVETYPER = [
   "varsel",
   "epost",
   "epostbekreftelse",
+  "invitasjon-epost",
   "bank-auth",
   "bank-okt",
   "bank-hent",

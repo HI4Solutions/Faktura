@@ -32,6 +32,7 @@ import { planleggMaanedsrapporter, sendRapporter, valgSkjema } from "./rapportmo
 import { varsleAarsoversikter } from "./lonnAarsoversikt.js";
 import { varsleTrekktabeller } from "./trekktabeller.js";
 import { sendEpostbekreftelse } from "./epostbekreftelse.js";
+import { sendInvitasjonsepost } from "./invitasjonEpost.js";
 import { slettUtloptMateriale } from "./oppbevaring.js";
 import { hentInnboksEpost, slettGammelInnboks } from "./innboks.js";
 import { slettGamleDmarcRapporter } from "./dmarc.js";
@@ -202,6 +203,7 @@ export async function kjorOppgave(o: Oppgave & { oppgave_id: string }) {
   if (o.type === "ehf-mottak-hent") return void (await hentEhfMottak(o.org_id));
   if (o.type === "ehf-mottak-endre") return endreEhfMottak(o.org_id);
   if (o.type === "epostbekreftelse") return sendEpostbekreftelse(o);
+  if (o.type === "invitasjon-epost") return sendInvitasjonsepost(o);
   return sendEpost(o);
 }
 
@@ -598,6 +600,13 @@ export function lagWorker() {
   app.post("/oppgaver/epostbekreftelse", async (c) => {
     const o = z.object({ bekreftelse_id: z.string().uuid(), kode: z.string().min(1).max(2000), oppgave_id: z.string() }).parse(await c.req.json());
     await sendEpostbekreftelse(o);
+    return c.json({ ok: true });
+  });
+
+  // Invitasjonen på e-post (lenken er laget av API-et).
+  app.post("/oppgaver/invitasjon-epost", async (c) => {
+    const o = z.object({ epost_id: z.string().uuid(), token: z.string().regex(/^[0-9a-f]{64}$/), oppgave_id: z.string() }).parse(await c.req.json());
+    await sendInvitasjonsepost(o);
     return c.json({ ok: true });
   });
 
