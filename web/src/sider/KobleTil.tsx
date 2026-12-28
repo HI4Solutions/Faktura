@@ -1,6 +1,7 @@
 // Samtykkesiden for KI-assistentene (MCP, docs/mcp.md): assistenten sender brukeren hit
-// (/koble-til?client_id=…&redirect_uri=…&code_challenge=…). Brukeren logger inn som vanlig, velger
-// organisasjonen og tilgangene, og sendes tilbake til assistenten med koden (server/src/oauth.ts).
+// (/koble-til?client_id=…&redirect_uri=…&code_challenge=…). Brukeren logger inn som vanlig, krysser av
+// for organisasjonene (én, flere eller alle) og tilgangene, og sendes tilbake til assistenten med koden
+// (server/src/oauth.ts). Én tilkobling gjelder alle organisasjonene brukeren krysset av for.
 // Ingenting deles før brukeren trykker «Gi tilgang». Siden vises ikke i en ramme (X-Frame-Options
 // i firebase.json, og sjekken under), så ingen kan lure brukeren til å trykke.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -38,7 +39,7 @@ export function KobleTil() {
   const { org: valgtIAppen, loggUt } = useKonto();
   const [svar, settSvar] = useState<Foresporsel | null>(null);
   const [lastFeil, settLastFeil] = useState<string | null>(null);
-  const [org, settOrg] = useState<string>("");
+  const [valgte, settValgte] = useState<string[]>([]);
   const [tilganger, settTilganger] = useState<Tilgang[]>([]);
   const [feil, settFeil] = useState<string | null>(null);
   const [opptatt, settOpptatt] = useState(false);
@@ -59,20 +60,23 @@ export function KobleTil() {
       .then((s) => {
         settSvar(s);
         if (!s.ok) return;
+        // Forvalgt: organisasjonen brukeren har valgt i appen, eller den ene.
         const forvalg = s.organisasjoner.find((o) => o.id === valgtIAppen?.id) ?? (s.organisasjoner.length === 1 ? s.organisasjoner[0] : undefined);
-        settOrg(forvalg?.id ?? "");
+        settValgte(forvalg ? [forvalg.id] : []);
         settTilganger(s.tilganger.filter((t) => t !== "faktura:utkast" || forvalg?.kan_skrive !== false));
       })
       .catch((e) => settLastFeil((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [felt]);
 
-  const valgt = svar?.ok ? svar.organisasjoner.find((o) => o.id === org) : undefined;
+  const alleOrg = svar?.ok ? svar.organisasjoner : [];
+  const valgt = alleOrg.filter((o) => valgte.includes(o.id));
+  // Utkast går an når rollen kan lage fakturaer i minst én av dem; ellers ikke (eller før noen er valgt).
+  const kanSkrive = valgt.filter((o) => o.kan_skrive).length;
 
-  function velgOrg(id: string) {
-    settOrg(id);
-    const o = svar?.ok ? svar.organisasjoner.find((x) => x.id === id) : undefined;
-    if (o && !o.kan_skrive) settTilganger((t) => t.filter((x) => x !== "faktura:utkast"));
+  function velg(ider: string[]) {
+    settValgte(ider);
+    if (!alleOrg.some((o) => ider.includes(o.id) && o.kan_skrive)) settTilganger((t) => t.filter((x) => x !== "faktura:utkast"));
   }
 
   function sett(t: Tilgang, pa: boolean) {
@@ -84,7 +88,7 @@ export function KobleTil() {
     settFeil(null);
     settOpptatt(true);
     try {
-      const kropp = sti === "godkjenn" ? { ...felt, org, tilganger: [...new Set<Tilgang>(["faktura:les", ...tilganger])] } : felt;
+      const kropp = sti === "godkjenn" ? { ...felt, organisasjoner: valgte, tilganger: [...new Set<Tilgang>(["faktura:les", ...tilganger])] } : felt;
       const r = await api<{ adresse: string }>("POST", `/ki-tilkoblinger/${sti}`, kropp);
       settSendt(true);
       window.location.assign(r.adresse);
@@ -156,7 +160,7 @@ export function KobleTil() {
         <div className="bl-intro">
           <p className="stor2">{klient.navn} ber om tilgang</p>
           <p>
-            Assistenten får lese i Admin Konsoll som deg, i organisasjonen du velger, med tilgangene du krysser av for. Den kan aldri sende
+            Assistenten får lese i Admin Konsoll som deg, i organisasjonene du krysser av for, med tilgangene du velger. Den kan aldri sende
             noe til kundene dine, og du kan koble den fra når som helst.
           </p>
           <p>Gi bare tilgang hvis du selv startet tilkoblingen fra {klient.navn}. Admin Konsoll har ikke sjekket assistenten.</p>
@@ -166,39 +170,39 @@ export function KobleTil() {
             <Kvittering stempel="Ingen" rolle="status" farge="blaa">
               Du er ikke med i noen organisasjon som har Faktura. Assistenten kan bare kobles til en organisasjon med Faktura.
             </Kvittering>
-          ) : svar.organisasjoner.length > 6 ? (
-            <label className="felt hel">
-              <span className="lbl">
-                <span className="nr" aria-hidden="true">1.1</span>Organisasjon
-              </span>
-              <select required value={org} onChange={(e) => velgOrg(e.target.value)}>
-                <option value="" disabled>
-                  Velg organisasjonen
-                </option>
-                {svar.organisasjoner.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.navn}
-                    {o.orgnr ? ` (${orgnr(o.orgnr)})` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
           ) : (
-            <fieldset className="reg-valg en-kolonne">
+            <fieldset className="modul-valg org-valg">
               <legend>
-                <span className="nr" aria-hidden="true">1.1</span>Organisasjon
+                <span className="nr" aria-hidden="true">1.1</span>
+                {svar.organisasjoner.length > 1 ? "Organisasjonene (sett kryss)" : "Organisasjonen"}
               </legend>
-              {svar.organisasjoner.map((o) => (
-                <label key={o.id} className={org === o.id ? "valgt" : undefined}>
-                  <input type="radio" name="org" value={o.id} checked={org === o.id} onChange={() => velgOrg(o.id)} required />
-                  <span>
-                    <strong>{o.navn}</strong>
-                    <span className="dempet">
-                      {[o.orgnr ? orgnr(o.orgnr) : null, ROLLENAVN[o.rolle] ?? o.rolle].filter(Boolean).join(" · ")}
-                    </span>
+              {svar.organisasjoner.length > 1 && (
+                <div className="velg-alle">
+                  <span className="dempet">
+                    {valgte.length} av {svar.organisasjoner.length} valgt
                   </span>
-                </label>
-              ))}
+                  <button type="button" className="btn txt" disabled={valgte.length === svar.organisasjoner.length} onClick={() => velg(svar.organisasjoner.map((o) => o.id))}>
+                    Velg alle
+                  </button>
+                  <button type="button" className="btn txt" disabled={!valgte.length} onClick={() => velg([])}>
+                    Velg ingen
+                  </button>
+                </div>
+              )}
+              <div className={svar.organisasjoner.length > 8 ? "org-liste mange" : "org-liste"}>
+                {svar.organisasjoner.map((o) => {
+                  const pa = valgte.includes(o.id);
+                  return (
+                    <label key={o.id} className={pa ? "valgt" : undefined}>
+                      <input type="checkbox" checked={pa} onChange={(e) => velg(e.target.checked ? [...valgte, o.id] : valgte.filter((x) => x !== o.id))} />
+                      <span>
+                        <strong>{o.navn}</strong>
+                        <span className="dempet">{[o.orgnr ? orgnr(o.orgnr) : null, ROLLENAVN[o.rolle] ?? o.rolle].filter(Boolean).join(" · ")}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </fieldset>
           )}
           <fieldset className="modul-valg">
@@ -207,16 +211,24 @@ export function KobleTil() {
             </legend>
             {svar.tilganger.map((t) => {
               const lese = t === "faktura:les";
-              const kanIkke = t === "faktura:utkast" && valgt && !valgt.kan_skrive;
+              const utkast = t === "faktura:utkast";
+              const kanIkke = utkast && valgt.length > 0 && !kanSkrive;
               const pa = lese || (!kanIkke && tilganger.includes(t));
+              // Ikke alle de valgte: utkastene bare der rollen kan lage fakturaer.
+              const noen = utkast && kanSkrive > 0 && kanSkrive < valgt.length;
               return (
                 <label key={t} className={`${pa ? "valgt" : ""}${lese || kanIkke ? " av" : ""}`.trim() || undefined}>
                   <input type="checkbox" checked={pa} disabled={lese || !!kanIkke} onChange={(e) => sett(t, e.target.checked)} />
                   <span>
                     <strong>{TILGANGSTEKST[t].navn}</strong>
                     <span className="dempet">
-                      {kanIkke ? "Rollen din i organisasjonen kan ikke lage fakturaer." : TILGANGSTEKST[t].tekst}
+                      {kanIkke
+                        ? valgt.length > 1
+                          ? "Rollen din i organisasjonene du har valgt, kan ikke lage fakturaer."
+                          : "Rollen din i organisasjonen kan ikke lage fakturaer."
+                        : TILGANGSTEKST[t].tekst}
                       {lese ? " Alltid med." : ""}
+                      {noen ? " Bare i organisasjonene der rollen din kan lage fakturaer." : ""}
                     </span>
                   </span>
                 </label>
@@ -239,7 +251,7 @@ export function KobleTil() {
             <button type="button" className="btn sec" disabled={opptatt} onClick={() => void tilbake("avvis")}>
               Avbryt
             </button>
-            <button className="btn pri" disabled={opptatt || ingen || manglerMfa || !org}>
+            <button className="btn pri" disabled={opptatt || ingen || manglerMfa || !valgte.length}>
               Gi tilgang →
             </button>
           </div>
@@ -258,6 +270,12 @@ export function KobleTil() {
                     {vertFor(klient.nettside)}
                   </a>
                 </span>
+              </div>
+            )}
+            {svar.organisasjoner.length > 1 && (
+              <div>
+                <span className="lbl">Organisasjoner</span>
+                <span className="v">{valgte.length ? `${valgte.length} valgt` : "Ingen valgt ennå"}</span>
               </div>
             )}
             <div>

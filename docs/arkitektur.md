@@ -1767,10 +1767,12 @@ og advarslene, timene per uke og ekstratimene får bare de som ser de ansatte.
   `app.api_nokkel` i stedet for en bruker, og `faktura.kan` gir bare `les`, `skriv`, `utsted` og
   `bokfor` i nøkkelens egen organisasjon (`0137_api_nokler.sql`). Nøkkelen er lagret som SHA-256.
 - KI-assistentene brukeren kobler til (MCP, `/api/mcp`, [mcp.md](mcp.md)), kommer inn med et token
-  fra OAuth. De går som brukeren (`app.bruker_id`, med de samme RLS-reglene), i den ene organisasjonen
-  tilkoblingen gjelder, og API-et setter `app.mcp_tilkobling`, så revisjonsloggen viser hvilken
-  tilkobling som gjorde endringen. Verktøyene leser, og lager bare kunder og fakturautkast; ingenting
-  sendes. Tokenene og kodene er lagret som SHA-256 (`0144_mcp.sql`).
+  fra OAuth. De går som brukeren (`app.bruker_id`, med de samme RLS-reglene), i én av
+  organisasjonene tilkoblingen gjelder om gangen (argumentet `organisasjon` når den gjelder flere),
+  og API-et setter `app.mcp_tilkobling`, så revisjonsloggen viser hvilken tilkobling som gjorde
+  endringen. Verktøyene leser, og lager bare kunder og fakturautkast; ingenting sendes. Tokenene og
+  kodene er lagret som SHA-256 (`0144_mcp.sql`), og organisasjonene til tilkoblingene står i
+  `oauth_tilkobling_organisasjoner` (`0145_mcp_flere_organisasjoner.sql`).
 
 ### Misbruksvern uten BankID
 

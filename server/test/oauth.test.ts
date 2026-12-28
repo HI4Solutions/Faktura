@@ -2,7 +2,7 @@
 // godkjenner på samtykkesiden (med totrinnsbekreftelse i produksjon), koden byttes én gang med riktig
 // verifikator, fornyelsestokenet byttes hver gang, og et som brukes igjen, kobler fra. Brukeren ser og
 // kobler fra sine egne tilkoblinger, eieren også de andre i organisasjonen.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { config } from "../src/config.js";
 import { lagApi } from "../src/api.js";
@@ -82,9 +82,10 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     resource: `${base()}/api/mcp`,
     ...mer,
   });
-  // Brukeren godkjenner, og assistenten får koden i tilbakeadressen.
-  const godkjenn = async (hvem: string, felt: Record<string, string>, tilganger: string[], orgId = org) => {
-    const r = await kall("POST", "/api/ki-tilkoblinger/godkjenn", hvem, { ...felt, org: orgId, tilganger });
+  // Brukeren godkjenner, og assistenten får koden i tilbakeadressen. En liste: organisasjonene brukeren
+  // krysser av for; én (org): som appen gjorde før det gikk an å velge flere.
+  const godkjenn = async (hvem: string, felt: Record<string, string>, tilganger: string[], orgId: string | string[] = org) => {
+    const r = await kall("POST", "/api/ki-tilkoblinger/godkjenn", hvem, { ...felt, ...(Array.isArray(orgId) ? { organisasjoner: orgId } : { org: orgId }), tilganger });
     return { ...r, adresse: r.data.adresse ? new URL(r.data.adresse) : undefined };
   };
   const bytt = (kode: string, verifikator: string, mer: Record<string, string> = {}) =>
@@ -259,6 +260,13 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     expect((await godkjenn(eier, standard(p.utfordring), ["faktura:les"], annenOrg)).status).toBe(403);
     expect((await godkjenn(regnskap, standard(p.utfordring), ["faktura:les", "faktura:utkast"])).status).toBe(403);
     expect((await godkjenn(eier, standard(p.utfordring, { client_id: UKJENT }), ["faktura:les"])).status).toBe(400);
+    // Organisasjonene brukeren krysser av for: minst én og høyst 100, og alle må være brukerens.
+    const ingen = await godkjenn(eier, standard(p.utfordring), ["faktura:les"], []);
+    expect([ingen.status, ingen.data.error]).toEqual([400, "Velg minst én organisasjon"]);
+    expect((await kall("POST", "/api/ki-tilkoblinger/godkjenn", eier, { ...standard(p.utfordring), tilganger: ["faktura:les"] })).status).toBe(400);
+    expect((await godkjenn(eier, standard(p.utfordring), ["faktura:les"], Array.from({ length: 101 }, () => randomUUID()))).status).toBe(400);
+    expect((await godkjenn(eier, standard(p.utfordring), ["faktura:les"], [org, annenOrg])).status).toBe(403);
+    expect((await godkjenn(eier, standard(p.utfordring), ["faktura:les"], [org, org])).status).toBe(200);
   });
 
   it("godkjenner, og koden byttes én gang med riktig verifikator", async () => {
@@ -287,7 +295,7 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     expect(t.hoder.get("pragma")).toBe("no-cache");
     expect(t.data).toEqual({ access_token: expect.stringMatching(/^akt_/), token_type: "Bearer", expires_in: 3600, refresh_token: expect.stringMatching(/^akf_/), scope: "faktura:les faktura:utkast rapporter:les" });
     const tilkobling = await slaOppTilgangstoken(t.data.access_token);
-    expect(tilkobling).toMatchObject({ org_id: org, klient_navn: "Claude", tilganger: ["faktura:les", "faktura:utkast", "rapporter:les"], ressurs: `${base()}/api/mcp` });
+    expect(tilkobling).toMatchObject({ org_ider: [org], klient_navn: "Claude", tilganger: ["faktura:les", "faktura:utkast", "rapporter:les"], ressurs: `${base()}/api/mcp` });
 
     // Koden en gang til: tilkoblingen den ga, kobles fra.
     expect((await bytt(kode2, p2.verifikator)).data.error).toBe("invalid_grant");
@@ -358,7 +366,13 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     const regn = await kobleTil(regnskap, ["faktura:les", "rapporter:les"]);
     const sinListe = (await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", regnskap)).data;
     expect(sinListe).toEqual([
-      expect.objectContaining({ org_id: org, org_navn: "KI Leverandør AS", bruker_navn: "Rolf Regnskap", egen: true, klient_navn: "Claude", tilganger: ["faktura:les", "rapporter:les"] }),
+      expect.objectContaining({
+        organisasjoner: [{ id: org, navn: "KI Leverandør AS" }],
+        bruker_navn: "Rolf Regnskap",
+        egen: true,
+        klient_navn: "Claude",
+        tilganger: ["faktura:les", "rapporter:les"],
+      }),
     ]);
     const eierens = (await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", eier)).data;
     const regnId = eierens.find((t: any) => !t.egen).id;
@@ -372,7 +386,12 @@ describe.skipIf(!process.env.DATABASE_URL)("OAuth for KI-assistentene", () => {
     expect(await slaOppTilgangstoken(egen.access_token)).toBeDefined();
     expect((await kall("GET", "/api/ki-tilkoblinger/tilkoblinger", regnskap)).data).toEqual([]);
     // Revisjonsloggen viser tilkoblingen og hvem som koblet fra.
-    const logg = (await kall("GET", `/api/org/${org}/revisjonslogg`, eier)).data.filter((r: any) => r.tabell === "oauth_tilkoblinger");
-    expect(logg.length).toBeGreaterThanOrEqual(2);
+    const logg = (await kall("GET", `/api/org/${org}/revisjonslogg`, eier)).data.filter((r: any) => r.tabell === "oauth_tilkobling_organisasjoner" && r.rad_id === regnId);
+    expect(logg.map((r: any) => [r.handling, r.ki_navn, r.bruker_epost])).toEqual(
+      expect.arrayContaining([
+        ["INSERT", "Claude", "oauth-regn@server.test"],
+        ["UPDATE", "Claude", "oauth-eier@server.test"],
+      ]),
+    );
   });
 });

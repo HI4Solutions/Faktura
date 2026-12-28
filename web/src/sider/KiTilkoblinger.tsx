@@ -1,6 +1,7 @@
 // Innstillinger → Min konto → KI-tilkoblinger: adressen KI-assistentene kobles til (MCP, docs/mcp.md),
-// og tilkoblingene som virker: brukerens egne, og som eier eller administrator også de andre i
-// organisasjonen. Brukeren godkjenner hver tilkobling på samtykkesiden (KobleTil.tsx).
+// og tilkoblingene som virker, med organisasjonene: brukerens egne, og som eier eller administrator også
+// de andres til organisasjonene sine. Brukeren godkjenner hver tilkobling, for én eller flere
+// organisasjoner, på samtykkesiden (KobleTil.tsx).
 import { useState } from "react";
 import { api, hent } from "../api";
 import { Feil, useData, useHandling } from "../felles";
@@ -39,8 +40,8 @@ export const ROLLENAVN: Record<string, string> = {
 
 type Tilkobling = {
   id: string;
-  org_id: string;
-  org_navn: string;
+  // Alle for brukerens egne; for de andres bare dem der brukeren er eier eller administrator.
+  organisasjoner: { id: string; navn: string }[];
   bruker_navn: string | null;
   bruker_epost: string;
   egen: boolean;
@@ -52,6 +53,11 @@ type Tilkobling = {
 
 // Adressen assistentene kobles til: API-et på samme domene som appen.
 export const mcpAdresse = () => `${window.location.origin}/api/mcp`;
+
+// «KI AS», «KI AS og Annet AS» eller «KI AS, Annet AS og Tredje AS».
+const oppramset = (navn: string[]) => (navn.length > 1 ? `${navn.slice(0, -1).join(", ")} og ${navn[navn.length - 1]}` : (navn[0] ?? ""));
+// I listen: de tre første, og hvor mange til.
+const kortListe = (navn: string[]) => (navn.length > 3 ? `${navn.slice(0, 3).join(", ")} og ${navn.length - 3} til` : oppramset(navn));
 
 export function KiTilkoblinger() {
   const { data, feil, last } = useData<Tilkobling[]>(() => hent("/ki-tilkoblinger/tilkoblinger"), []);
@@ -71,8 +77,13 @@ export function KiTilkoblinger() {
   }
 
   async function trekk(t: Tilkobling) {
-    const hvem = t.egen ? "" : ` (${t.bruker_navn ?? t.bruker_epost})`;
-    if (!confirm(`Koble fra ${t.klient_navn}${hvem} for ${t.org_navn}? Assistenten mister tilgangen med en gang.`)) return;
+    const navn = t.organisasjoner.map((o) => o.navn);
+    // Brukerens egen kobles fra helt. I en annens tas organisasjonene her ut; den virker videre i de
+    // andre organisasjonene den gjelder.
+    const sporsmal = t.egen
+      ? `Koble fra ${t.klient_navn} for ${navn.length > 2 ? `alle de ${navn.length} organisasjonene` : navn.length === 2 ? "begge organisasjonene" : navn[0]}? Assistenten mister tilgangen med en gang.`
+      : `Koble fra ${t.klient_navn} (${t.bruker_navn ?? t.bruker_epost}) for ${oppramset(navn)}? Assistenten mister tilgangen der med en gang.`;
+    if (!confirm(sporsmal)) return;
     await h.kjor(async () => (await api("POST", `/ki-tilkoblinger/tilkoblinger/${t.id}/trekk`, {}), true));
     last();
   }
@@ -83,7 +94,10 @@ export function KiTilkoblinger() {
         {liste.map((t) => (
           <tr key={t.id}>
             <td>
-              <strong>{t.klient_navn}</strong> · {t.org_navn}
+              <strong>{t.klient_navn}</strong> ·{" "}
+              <span title={t.organisasjoner.length > 3 ? oppramset(t.organisasjoner.map((o) => o.navn)) : undefined}>
+                {kortListe(t.organisasjoner.map((o) => o.navn))}
+              </span>
               {!t.egen && <span className="dempet"> · {t.bruker_navn ?? t.bruker_epost}</span>}
               <div className="dempet liten">
                 {t.tilganger.map((x) => TILGANGSTEKST[x]?.kort ?? x).join(", ")} · koblet til {dato(t.opprettet)} ·{" "}
@@ -95,7 +109,7 @@ export function KiTilkoblinger() {
                 type="button"
                 className="lenke"
                 disabled={h.opptatt}
-                aria-label={`Koble fra ${t.klient_navn} for ${t.org_navn}`}
+                aria-label={`Koble fra ${t.klient_navn} for ${oppramset(t.organisasjoner.map((o) => o.navn))}`}
                 onClick={() => void trekk(t)}
               >
                 Koble fra
@@ -112,14 +126,14 @@ export function KiTilkoblinger() {
       <h2 style={{ marginTop: 0 }}>KI-tilkoblinger</h2>
       <p className="dempet liten">
         Koble Claude, ChatGPT eller en annen KI-assistent til Admin Konsoll, så kan du spørre den om fakturaene, kundene og rapportene dine,
-        og be den lage fakturautkast. Assistenten sender aldri noe: utkastene ser du over og sender selv her i appen. Hver tilkobling gjelder
-        én organisasjon, og assistenten ser bare det du selv har tilgang til.
+        og be den lage fakturautkast. Assistenten sender aldri noe: utkastene ser du over og sender selv her i appen. Tilkoblingen gjelder
+        organisasjonene du krysser av for (én, flere eller alle), og assistenten ser bare det du selv har tilgang til.
       </p>
 
       <h3>Slik kobler du til</h3>
       <p className="dempet liten">
-        Legg til Admin Konsoll som kobling (MCP-server) i assistenten, med denne adressen. Assistenten sender deg hit for å logge inn og velge
-        organisasjonen og tilgangene.
+        Legg til Admin Konsoll som kobling (MCP-server) i assistenten, med denne adressen. Assistenten sender deg hit for å logge inn og krysse
+        av for organisasjonene og tilgangene.
       </p>
       <div className="kopier-felt">
         <code>{adresse}</code>
@@ -147,8 +161,11 @@ export function KiTilkoblinger() {
       {egne.length > 0 && rader(egne)}
       {andre.length > 0 && (
         <>
-          <h3>De andre i organisasjonen</h3>
-          <p className="dempet liten">Som eier eller administrator ser du tilkoblingene til de andre, og kan koble dem fra.</p>
+          <h3>De andre i organisasjonene dine</h3>
+          <p className="dempet liten">
+            Som eier eller administrator ser du tilkoblingene de andre har til organisasjonene dine, og kan koble dem fra der. Gjelder en
+            tilkobling også andre organisasjoner, virker den videre i dem.
+          </p>
           {rader(andre)}
         </>
       )}
