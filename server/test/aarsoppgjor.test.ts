@@ -181,7 +181,8 @@ describe.skipIf(!process.env.DATABASE_URL)("årsoppgjøret i appen", () => {
     ]);
     expect(ns.merknad).toContain("Driftsinntekter 100 000,00 kr, driftskostnader 55 000,00 kr, netto finans 0,00 kr og årsresultat 45 000,00 kr.");
     expect(ns.merknad).toContain("Resultat som ikke er disponert: 45 000,00 kr");
-    expect((await kall("POST", o("/regnskap/aarsoppgjor/2026"), {})).data.error).toBe("Året er ikke over");
+    const iAar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date()).slice(0, 4);
+    expect((await kall("POST", o(`/regnskap/aarsoppgjor/${iAar}`), {})).data.error).toBe("Året er ikke over");
     expect((await kall("GET", o("/regnskap/aarsoppgjor?aar=2099"))).data.error).toBe("Året har ikke begynt");
     expect((await kall("GET", o("/regnskap/aarsoppgjor?aar=2025"), undefined, fakturerer)).status).toBe(403);
     expect((await kall("PUT", o("/regnskap/periodelas"), { til: "2025-12-31" }, fakturerer)).status).toBe(403);

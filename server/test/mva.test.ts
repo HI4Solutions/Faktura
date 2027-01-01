@@ -8,7 +8,7 @@ import { lagApi } from "../src/api.js";
 import { regnskapskontoer, type Regnskapsoppsett } from "../src/anlegg.js";
 import { en, somSystem } from "../src/db.js";
 import { avstemBankForAlle } from "../src/bankAvstemming.js";
-import { avgiftskontoer, beregnMva, lagTermin, oppgjorsposter, terminFor, terminSomSlutter } from "../src/mva.js";
+import { avgiftskontoer, beregnMva, lagTermin, oppgjorsposter, osloIDag, terminFor, terminSomSlutter } from "../src/mva.js";
 import { settLokalOppgavekjorer } from "../src/tjenester.js";
 
 const oppsett = { kontoer: {} } as unknown as Regnskapsoppsett;
@@ -256,9 +256,11 @@ describe.skipIf(!process.env.DATABASE_URL)("mva-meldingen i appen", () => {
     // avgiften ikke gjøres opp to ganger; 2025 har ingen, og får årstermin.
     const m = (await kall("GET", o("/regnskap/mva?aar=2026&termin=4"))).data;
     expect(m).toMatchObject({ type: "tomaaneder", termin: { navn: "4. termin 2026 (juli–august)" } });
-    expect(m.kontroller).toContain(
-      "Terminene i 2026 er annenhver måned, som oppgjørene og meldingene som er bokført og levert; innstillingen (årstermin) gjelder fra 2027, eller fra 2026 når de er angret.",
-    );
+    // Merknaden om innstillingen står bare så lenge året ikke er over (etter det gjelder den ikke 2026).
+    const merknad =
+      "Terminene i 2026 er annenhver måned, som oppgjørene og meldingene som er bokført og levert; innstillingen (årstermin) gjelder fra 2027, eller fra 2026 når de er angret.";
+    if (osloIDag() < "2027-01-01") expect(m.kontroller).toContain(merknad);
+    else expect(m.kontroller).not.toContain(merknad);
     expect((await ok("GET", o("/regnskap/maanedsstatus?maaned=2026-08"))).punkter.find((p: any) => p.nokkel === "mva")).toMatchObject({ ok: true });
     expect((await ok("POST", o("/regnskap/mva/2026/4/oppgjor"))).bilag).toBe(null);
     expect((await kall("GET", o("/regnskap/mva?aar=2025&termin=4"))).data.termin.navn).toBe("2025 (årstermin)");

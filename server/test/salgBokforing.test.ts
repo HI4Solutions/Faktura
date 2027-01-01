@@ -139,9 +139,11 @@ describe.skipIf(!process.env.DATABASE_URL)("fakturaene og innbetalingene i regns
     expect(u.status, JSON.stringify(u.data)).toBe(200);
     return u.data;
   };
+  // Fakturaene er fra 2026; kreditnotaen er datert i dag, så perioden går til slutten av året som er nå.
+  const iAar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date()).slice(0, 4);
   const bilag = async (kilde?: string) =>
-    (await kall("GET", `/api/org/${org}/regnskap/bilag?fra=2026-01-01&til=2026-12-31${kilde ? `&kilde=${kilde}` : ""}`)).data.bilag as any[];
-  const saldo = async (konto: string, til = "2026-12-31") =>
+    (await kall("GET", `/api/org/${org}/regnskap/bilag?fra=2026-01-01&til=${iAar}-12-31${kilde ? `&kilde=${kilde}` : ""}`)).data.bilag as any[];
+  const saldo = async (konto: string, til = `${iAar}-12-31`) =>
     (await kall("GET", `/api/org/${org}/regnskap/saldobalanse?fra=2026-01-01&til=${til}`)).data.rader.find((r: any) => r.konto === konto)?.utgaende ?? 0;
   const poster = (b: any) => b.posteringer.map((p: any) => [p.konto, p.belop, p.mva_kode ?? null]);
 
@@ -213,7 +215,8 @@ describe.skipIf(!process.env.DATABASE_URL)("fakturaene og innbetalingene i regns
     expect(kn.status, JSON.stringify(kn.data)).toBe(201);
     expect((await kall("POST", `/api/org/${org}/fakturaer/${f1}/refusjoner`, { belop: 1100, dato: kn.data.fakturadato })).status).toBe(200);
     const k = (await bilag("faktura")).find((x) => x.tekst.startsWith("Kreditnota"))!;
-    expect(k.bilagsnummer).toBe("F-2026-2");
+    // Den andre i serien i 2026, og den første om den er fra et senere år.
+    expect(k.bilagsnummer).toBe(iAar === "2026" ? "F-2026-2" : `F-${iAar}-1`);
     expect(poster(k)).toEqual([
       ["1500", -1100, null],
       ["3000", 400, "3"],
