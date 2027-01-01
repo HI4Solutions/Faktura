@@ -149,6 +149,12 @@ export type Oppgave =
   // eller ut av Peppol-katalogen når mottak slås på eller av.
   | { type: "ehf-mottak-hent"; org_id: string }
   | { type: "ehf-mottak-endre"; org_id: string }
+  // Den felles EHF-kontoen (ehfFelles.ts): meld organisasjonen inn, se om ID-sjekken er godkjent, lag
+  // en ny lenke til den, og meld selskapet ut av mottaket når organisasjonen slutter å bruke kontoen.
+  | { type: "ehf-felles-registrer"; org_id: string }
+  | { type: "ehf-felles-sjekk"; org_id: string }
+  | { type: "ehf-felles-id-sjekk"; org_id: string }
+  | { type: "ehf-felles-forlat"; org_id: string; selskap_id: string }
   // Rapportmodulen: rapporter (CSV og PDF) på e-post til regnskapsføreren.
   | {
       type: "rapport-send";
@@ -200,6 +206,10 @@ export const OPPGAVETYPER = [
   "innboks-hent",
   "ehf-mottak-hent",
   "ehf-mottak-endre",
+  "ehf-felles-registrer",
+  "ehf-felles-sjekk",
+  "ehf-felles-id-sjekk",
+  "ehf-felles-forlat",
   "rapport-send",
 ] as const satisfies readonly Oppgave["type"][];
 const alleOppgavetyper: Exclude<Oppgave["type"], (typeof OPPGAVETYPER)[number]> extends never ? true : never = true;

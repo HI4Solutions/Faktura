@@ -10,6 +10,7 @@ import { trekktabellAdminRuter } from "./lonn.js";
 import { skattekortAdminRuter } from "./skattekortRuter.js";
 import { publiseringAdminRuter } from "./publisering.js";
 import { innboksAdminRuter } from "./innboks.js";
+import { ehfFellesAdminRuter } from "./ehfRuter.js";
 import { kontoAdminRuter } from "./kontoer.js";
 import { ApiFeil } from "./feil.js";
 import {
@@ -251,6 +252,8 @@ export function adminRuter() {
   r.route("/", publiseringAdminRuter());
   // Innboksen: e-posten til domenet (post@adminkonsoll.no), fra Resend (innboks.ts).
   r.route("/", innboksAdminRuter());
+  // Den felles EHF-kontoen: nøkkelen, kvoten og prisen, og bruken per organisasjon (ehfRuter.ts).
+  r.route("/", ehfFellesAdminRuter());
 
   // Tellinger for oversikten, og driftsstatus.
   r.get("/oversikt", async (c) => c.json((await somBetrodd(c.get("bruker").id, (db) => en(db, "select faktura.admin_oversikt() as d")))!.d));

@@ -1,9 +1,16 @@
 # EHF (Peppol)
 
-Hver organisasjon sender og tar imot EHF gjennom sin egen konto hos Recommand (aksesspunktet), ikke
-gjennom en felles konto for plattformen. Organisasjonen velger under Innstillinger → Faktura → EHF om
-den **sender** fakturaene som EHF, **tar imot** EHF fra leverandørene, eller **begge deler**. Noen tar
-bare imot, noen bare sender, og noen gjør begge deler; alle kan bruke appen.
+Organisasjonene sender og tar imot EHF gjennom Recommand (aksesspunktet), på én av to måter:
+
+- **Den felles kontoen** (standardvalget): MedInnova AS' konto hos Recommand. Organisasjonen slipper å
+  lage en konto og en nøkkel selv, men én som kan signere for den, tar en ID-sjekk hos Recommand én
+  gang. Se [Den felles kontoen](#den-felles-kontoen).
+- **En egen konto** hos Recommand, med organisasjonens egen API-nøkkel. Se
+  [En egen konto hos Recommand](#en-egen-konto-hos-recommand).
+
+Organisasjonen velger under Innstillinger → Faktura → EHF om den **sender** fakturaene som EHF, **tar
+imot** EHF fra leverandørene, eller **begge deler**. Noen tar bare imot, noen bare sender, og noen gjør
+begge deler; alle kan bruke appen.
 
 EHF er en funksjon per organisasjon (`ehf`, Plattform → Organisasjoner), og krever organisasjonsnummer
 (Peppol-adressen er `0192:<org.nr.>`).
@@ -25,7 +32,55 @@ node scripts/veiledning-recommand/lag.mjs   # lager landingsside/veiledninger/re
 
 `scripts/publiser-hosting.sh` legger `veiledninger/` ut sammen med nettstedet.
 
-## Koble til Recommand
+## Den felles kontoen
+
+Plattformadministratoren legger inn nøkkelen til kontoen under Plattform → Drift → «Den felles
+EHF-kontoen»: en API-nøkkel med Basic auth og full tilgang (også `exchange.companies.write`, så den
+kan lage og endre selskaper). API-et sjekker den hos Recommand, krypterer hemmeligheten med Cloud KMS
+og lagrer den i `ehf_felles` (`0151_ehf_felles.sql`). Bare workeren dekrypterer den, så alt som snakker
+med Recommand med den, skjer i workeren (`server/src/ehfFelles.ts`). Uten nøkkel kan kontoen ikke
+velges.
+
+Peppol-reglene (som Recommand følger) krever at hver organisasjon er et eget selskap med sitt eget
+org.nr., og at en som kan signere for den, viser legitimasjon. En faktura kan ikke sendes fra MedInnova
+AS' org.nr. på vegne av en kunde: avsenderen er alltid leverandøren. Slik går det:
+
+1. Organisasjonen trykker «Slå på EHF» med valgene sende og ta imot. Den må ha org.nr. og adresse, og
+   et org.nr. kan bare brukes av én organisasjon på den felles kontoen.
+2. Workeren melder den inn som selskap på kontoen (org.nr., MVA-nummer, adresse og e-post; finnes
+   selskapet fra før, brukes det) og får lenken til ID-sjekken. Statusen (`konfig.felles_status`) går
+   fra `registrerer` til `id_sjekk`.
+3. Lenken står under Innstillinger → Faktura → EHF («Start ID-sjekken», «Kopier lenken» og «Lag en ny
+   lenke»). Den som tar ID-sjekken, må kunne signere alene, ha prokura eller en rolle med fulle
+   rettigheter i Altinn (som regel daglig leder eller styreleder). Er det signatur i fellesskap, går
+   saken til manuell kontroll hos Recommand.
+4. Workeren ser etter hos Recommand hvert tiende minutt den første uka, så én gang i døgnet, og høyst én
+   gang i minuttet mens innstillingene er åpne (`planleggEhfFelles` fra minuttjobben). Når ID-sjekken
+   er godkjent, er statusen `klar`, og Recommand melder selskapet inn som mottaker hvis organisasjonen
+   tar imot.
+5. Til da går fakturaene på e-post. Etterpå sendes og tas EHF imot som med en egen konto, men med
+   plattformens nøkkel. Innboksen hentes for selskapet alene, og dokumenter til andre selskaper på
+   kontoen tas aldri inn eller merkes som lest.
+
+Godtar ikke Recommand nøkkelen (401 eller 403), gjelder det alle organisasjonene på kontoen: feilen står
+på kortet under Plattform → Drift, workeren logger den som ERROR (driftsvarsel), og organisasjonene ser
+at den felles kontoen ikke er tilgjengelig akkurat nå. Når plattformadministratoren legger inn en ny
+nøkkel, meldes de som fikk feil av den grunn, inn på nytt av seg selv.
+
+Bytter organisasjonen til en egen konto eller kobler fra, meldes selskapet ut som mottaker på den
+felles kontoen (`isSmpRecipient: false`); selskapet og historikken står hos Recommand. Fra en egen
+konto til den felles må mottaket på den egne være slått av først, så ikke to mottakere står i
+Peppol-katalogen.
+
+### Kvoten og bruken
+
+Hver EHF som sendes eller tas imot på den felles kontoen, telles én gang (`ehf_felles_bruk`, med
+dokumentet som nøkkel). Kvoten (standard 50 i måneden, sendt og mottatt til sammen) og prisen per EHF
+over den (standard 3 kr) settes under Plattform → Drift. Organisasjonen ser bruken denne måneden under
+Innstillinger → Faktura → EHF; plattformadministratoren ser den per organisasjon og måned, med det som
+er over kvoten. Appen fakturerer ikke bruken selv.
+
+## En egen konto hos Recommand
 
 1. Organisasjonen lager en konto hos Recommand, legger inn selskapet med samme organisasjonsnummer og
    får det verifisert.

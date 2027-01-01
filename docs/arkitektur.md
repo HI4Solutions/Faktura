@@ -233,8 +233,13 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   den på organisasjonen, og bare den venter. Mapper appen har laget og som er slettet, lages på nytt
   (`0011_disk_per_bruker.sql`, `0141_disk_per_organisasjon.sql`, `server/src/googleDisk.ts`)
 - `integrasjoner`: regnskapssystemer, bank, Peppol. Tokens er KMS-kryptert.
-  EHF sendes gjennom organisasjonens egen konto hos Recommand (type `peppol`): API-et
-  sjekker nøkkelen og krypterer hemmeligheten, bare workeren dekrypterer og sender
+  EHF sendes gjennom den felles kontoen hos Recommand eller organisasjonens egen konto (type
+  `peppol`, `konfig.konto` er `felles` eller `egen`): API-et sjekker nøkkelen og krypterer
+  hemmeligheten, bare workeren dekrypterer og sender
+- `ehf_felles` og `ehf_felles_bruk`: den felles EHF-kontoen (MedInnova AS' konto hos Recommand):
+  plattformens nøkkel, kvoten og prisen over den, og hver EHF som er sendt og tatt imot på den.
+  Hver organisasjon er et eget selskap på kontoen og tar ID-sjekken hos Recommand én gang
+  (`0151_ehf_felles.sql`, `server/src/ehfFelles.ts`, [ehf.md](ehf.md#den-felles-kontoen))
 - `ehf_sendinger`: hver EHF-sending med status (levert, venter, feilet). Kommer den ikke
   fram, sender workeren e-post i stedet
 - `innkommende_fakturaer` og `ehf_mottak`: EHF-fakturaene og kreditnotaene leverandørene sender

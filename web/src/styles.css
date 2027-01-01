@@ -1217,7 +1217,19 @@ tr.makstak-linje td { color: var(--ok); }
 .ehf-valg label.avkryss { margin: 0; }
 .ehf-valg label.avkryss .felt-hjelp { display: block; margin-top: 2px; }
 .ehf-valg .melding { margin: 0; }
-.ehf-valg .melding .spinner { vertical-align: -2px; margin-right: 6px; }
+.ehf-valg .melding .spinner { display: inline-block; vertical-align: -4px; margin-right: 6px; }
+/* Den felles EHF-kontoen: valgene før den slås på, ID-sjekken og bruken denne måneden. */
+.ehf-felles .ehf-valg { margin-top: 8px; }
+.ehf-kobling > .melding { max-width: 720px; }
+.ehf-kobling .melding .spinner { display: inline-block; vertical-align: -4px; margin-right: 6px; }
+.ehf-idsjekk { max-width: 720px; padding: 14px 16px; margin: 12px 0; border-radius: var(--radius-s); background: var(--advarsel-lys); border: 1px solid color-mix(in srgb, var(--advarsel) 25%, transparent); }
+.ehf-idsjekk > p { margin: 0 0 10px; }
+.ehf-idsjekk > p:last-child { margin: 10px 0 0; }
+.ehf-idsjekk .knapper { margin: 0; flex-wrap: wrap; }
+.ehf-bruk { margin: 0 0 12px; }
+@media (max-width: 560px) {
+  .ehf-idsjekk .knapper > .knapp, .ehf-idsjekk .knapper > button:not(.lenke) { flex: 1 1 100%; justify-content: center; }
+}
 
 /* Fakturaer → Innkommende (EHF fra leverandørene, sider/Innkommende.tsx) */
 .fakturafaner .ulest-tall { margin-left: 6px; animation: lyser 2.4s ease-in-out infinite; }
@@ -1467,6 +1479,19 @@ fieldset.modul-valg.kompakt label input { margin: 0 6px 0 0; }
 .admin-drift p { margin: 0; }
 /* Publisering til produksjon (Plattform → Drift, sider/Publisering.tsx): over hele bredden. */
 .admin-drift > .publisering { grid-column: 1 / -1; }
+/* Den felles EHF-kontoen (Plattform → Drift, sider/EhfFelles.tsx): over hele bredden. */
+.admin-drift > .ehf-felles-admin { grid-column: 1 / -1; }
+.ehf-felles-admin > p.dempet:first-of-type { margin-bottom: 12px; }
+.ehf-felles-admin h3 { margin: 20px 0 6px; font-size: 0.95rem; }
+.ehf-felles-nokkel .knapper { margin-top: 8px; }
+.ehf-felles-pris { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kant); }
+.ehf-felles-pris label { margin: 0; }
+.ehf-felles-pris .knapper { margin: 0; align-items: center; min-height: var(--knapp-hoyde, 42px); }
+.ehf-felles-pris > .felt-hjelp, .ehf-felles-pris > .melding { flex: 1 1 100%; margin: 0; }
+.felt-med-enhet { display: flex; align-items: center; gap: 8px; margin-top: var(--etikett-avstand, 5px); }
+.felt-med-enhet input { width: 7em; }
+.felt-med-enhet > span { font-weight: 400; white-space: nowrap; }
+.ehf-felles-maaned > p { margin: 10px 0 0; }
 .publisering > p.dempet:first-of-type { margin-bottom: 12px; }
 .publisering-versjoner { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px; margin-bottom: 14px; }
 .publisering-versjon { min-width: 0; padding: 10px 14px; border: 1px solid var(--kant); border-radius: var(--radius-s); background: var(--flate-2); }

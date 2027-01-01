@@ -16,6 +16,7 @@ import { SlettOrganisasjon } from "../slettOrg";
 import { aarFraFilnavn, lesTrekktabellFil } from "../trekktabeller";
 import { SkattekortOppsett } from "./Skattekort";
 import { Publisering } from "./Publisering";
+import { EhfFelles } from "./EhfFelles";
 import { Innboks, useUlesteInnboks } from "./Innboks";
 
 type Org = {
@@ -1976,6 +1977,8 @@ function Drift({ apne }: { apne: (id: string) => void }) {
             </ul>
           )}
         </section>
+
+        <EhfFelles apne={apne} />
 
         <section className="kort">
           <h2>AI (Gemini)</h2>
