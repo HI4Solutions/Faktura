@@ -110,6 +110,8 @@ describe.skipIf(!harDb)("passkeys", () => {
     });
     expect(ferdig.status).toBe(201);
     expect(ferdig.data.navn).toBe("Testnøkkel");
+    // Passkeyen gjelder med en gang: innloggingen med den (totrinnsbekreftelse) følger med.
+    expect(ferdig.data.token).toBe("custom-token-for-uid-pk");
 
     // Samme utfordring kan ikke brukes igjen.
     const igjen = await kall("POST", "/api/passkeys/registrering/fullfor", bruker, { utfordring_id: start.data.utfordring_id, svar: nokkel.registrer(start.data.valg) });
@@ -117,6 +119,22 @@ describe.skipIf(!harDb)("passkeys", () => {
 
     expect((await kall("GET", "/api/passkeys", bruker)).data).toHaveLength(1);
     expect((await kall("GET", "/api/passkeys", "Bearer test:uid-annen:annen@server.test")).data).toHaveLength(0);
+  });
+
+  it("lar en ny konto som venter på godkjenning, legge til passkey (del 3 av registreringen)", async () => {
+    const ny = "Bearer test:uid-pk-ny:pk-ny@server.test::Kari%20Nordmann:venter";
+    const meg = await kall("GET", "/api/meg", ny);
+    expect(meg.data.bruker.status).toBe("venter");
+    const a = new Autentikator();
+    expect((await kall("GET", "/api/passkeys", ny)).data).toHaveLength(0);
+    const start = await kall("POST", "/api/passkeys/registrering/start", ny);
+    expect(start.status).toBe(200);
+    const ferdig = await kall("POST", "/api/passkeys/registrering/fullfor", ny, { utfordring_id: start.data.utfordring_id, svar: a.registrer(start.data.valg) });
+    expect(ferdig.status).toBe(201);
+    expect(ferdig.data.token).toBe("custom-token-for-uid-pk-ny");
+    expect((await kall("GET", "/api/passkeys", ny)).data).toHaveLength(1);
+    // Resten venter fortsatt på godkjenningen.
+    expect((await kall("GET", "/api/kpi", ny)).status).toBe(403);
   });
 
   it("logger inn uten Firebase-token og gir custom token", async () => {

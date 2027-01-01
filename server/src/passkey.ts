@@ -1,4 +1,4 @@
-// Passkeys med WebAuthn. Registrering krever innlogging; innlogging gir et Firebase
+// Passkeys med WebAuthn. Registrering krever innlogging; innlogging og registrering gir et Firebase
 // custom token med kravet «passkey», som regnes som totrinnsbekreftelse. En passkey hører til
 // domenet den er laget på (rp_id); appen kan svare på flere domener (appadresse.ts).
 import { Hono, type Context } from "hono";
@@ -122,7 +122,10 @@ export function passkeyRuter() {
          v.registrationInfo.credentialBackedUp, k.navn || "Passkey", v.registrationInfo.rpID ?? domene(v.registrationInfo.origin)],
       );
     });
-    return c.json(p, 201);
+    // Passkeyen gjelder med en gang: brukeren har nettopp laget den med fingeravtrykk, ansikt eller
+    // PIN (userVerification: required), og logges inn med den som ved passkey-innloggingen, så
+    // innloggingen regnes som totrinnsbekreftelse uten å logge ut og inn igjen.
+    return c.json({ ...p, token: await lagInnloggingstoken(b.eksternId) }, 201);
   });
 
   // Applås: bekreft med en av brukerens egne passkeys (Face ID / Touch ID) uten å logge inn på nytt.

@@ -116,6 +116,15 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   ser under Plattform → Plattformoversikt om en ny konto har bekreftet adressen og hvordan det gikk
   med den siste lenken, og kan sende en ny eller bekrefte adressen for brukeren (også i
   Identity Platform; hvem og når lagres) når hen vet at den er riktig
+- «Sikre kontoen» (del 3 av registreringen, `web/src/sider/SikreKonto.tsx`): når e-postadressen er
+  bekreftet, ber appen brukeren legge til en passkey (anbefalt) eller slå på autentiseringsappen
+  (TOTP i Identity Platform) med en gang, før venteskjermen og appen. En ny passkey logger brukeren
+  inn med den med en gang: API-et svarer med et Firebase custom token med kravet `passkey`, som
+  teller som totrinn (`server/src/passkey.ts`), så ingen trenger å logge ut og inn igjen.
+  Passkey-rutene er åpne for kontoer som venter på godkjenning (`APNE` i `server/src/kontoer.ts`).
+  Steget kommer for alle uten passkey som virker på adressen, eller autentiseringsapp, også eldre
+  kontoer og de inviterte, til de har lagt til en av dem eller valgt «Gjør det senere» (huskes på
+  enheten). Det samme ligger under Innstillinger → Min konto → Innlogging
   (`0105_epostbekreftelse.sql`, `server/src/epostbekreftelse.ts`)
 - `brukere.slettet_at` og statusen `slettet`: brukeren sletter sin egen konto under Innstillinger →
   Min konto → Slett kontoen (og mens kontoen venter på godkjenning), og bekrefter med
@@ -224,8 +233,13 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   den på organisasjonen, og bare den venter. Mapper appen har laget og som er slettet, lages på nytt
   (`0011_disk_per_bruker.sql`, `0141_disk_per_organisasjon.sql`, `server/src/googleDisk.ts`)
 - `integrasjoner`: regnskapssystemer, bank, Peppol. Tokens er KMS-kryptert.
-  EHF sendes gjennom organisasjonens egen konto hos Recommand (type `peppol`): API-et
-  sjekker nøkkelen og krypterer hemmeligheten, bare workeren dekrypterer og sender
+  EHF sendes gjennom den felles kontoen hos Recommand eller organisasjonens egen konto (type
+  `peppol`, `konfig.konto` er `felles` eller `egen`): API-et sjekker nøkkelen og krypterer
+  hemmeligheten, bare workeren dekrypterer og sender
+- `ehf_felles` og `ehf_felles_bruk`: den felles EHF-kontoen (MedInnova AS' konto hos Recommand):
+  plattformens nøkkel, kvoten og prisen over den, og hver EHF som er sendt og tatt imot på den.
+  Hver organisasjon er et eget selskap på kontoen og tar ID-sjekken hos Recommand én gang
+  (`0151_ehf_felles.sql`, `server/src/ehfFelles.ts`, [ehf.md](ehf.md#den-felles-kontoen))
 - `ehf_sendinger`: hver EHF-sending med status (levert, venter, feilet). Kommer den ikke
   fram, sender workeren e-post i stedet
 - `innkommende_fakturaer` og `ehf_mottak`: EHF-fakturaene og kreditnotaene leverandørene sender
@@ -875,6 +889,30 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   (382 × 618), liggende, på den indre skjermen (669 × 902), på iPhone 17 Pro (402 × 812) og med to
   vinduer side om side (385 × 609). Ikke prøvd på en ekte iPhone Duo ennå: holder iOS nettapper
   utenfor kolonnen, blir siden for smal, og bunnmenyen står som før.
+- Android (Samsung og andre), i nettleseren og som installert app (`web/src/styles.css`, `tema.ts`):
+  - Reglene for feilen i iOS 26 (det som står fast nederst, plasseres fra toppen med `100lvh`)
+    gjelder bare på iOS (`@supports (-webkit-touch-callout: none)`, som bare Safari på iPhone og
+    iPad har). På Android ligger statuslinjen utenfor siden, og `100lvh` kan være mer enn det som
+    vises, så der står det som vanlig med `bottom`.
+  - Bunnmenyen følger Chromes veiledning for kant til kant (Chrome 135 og nyere, med
+    `viewport-fit=cover`). Stripa Chrome viser over navigasjonslinja nederst, går bort når man
+    ruller. Menyen har derfor fast høyde etter den største verdien (`safe-area-max-inset-bottom`)
+    og flyttes med `bottom`; høyden endres ikke mens man ruller. Uten den største verdien (iOS, og
+    Android uten kant til kant) er den som før.
+  - Statuslinjen (`theme-color`, også i installert app på Android) har samme farge som toppen av
+    siden: papir i lyst utseende, `--meny-bg` (`#070b18`) i mørkt, og nattblå på låseskjermen.
+  - `color-scheme` er `only light` eller `only dark`, så mørk modus i Samsung Internet og «Mørke
+    nettsteder» i Chrome ikke farger om siden; appen har sitt eget mørke utseende.
+  - Smale skjermer:
+    - De fleste Galaxy-telefonene er 360–412 px brede, og Galaxy Z Fold sammenbrettet er 344 px.
+      Med større tekst i Android zoomer Chrome siden, så den blir enda smalere (296 px med 130 %
+      på en Galaxy S24).
+    - Opptil 420 px står knappene ved en faktura i lista (registrer betaling og kopier) over
+      hverandre, og forfallsdatoen går på en ny linje i stedet for å kuttes.
+    - Under 360 px står feltene i skjemaene under hverandre, så datoer og org.nr. får plass.
+  - Prøvd i Chromium med Playwright, med størrelsene til Galaxy-telefonene, i nettleseren og som
+    installert app, og med navigasjonslinja (48 px) og stripa nederst (med og uten). Ikke prøvd på
+    en ekte Samsung-telefon ennå.
 - Arkene nederst på skjermen på mobil (menyarket, dialogene og AI-assistenten) kan dras ned for å
   lukkes, som grepet øverst viser (`web/src/draNed.ts`): arket følger fingeren og bakgrunnen
   blekner (`--dra`), og slippes det en tredel ned (høyst 150 px) eller med fart nedover, glir det

@@ -830,7 +830,8 @@ function MinKonto({ del }: { del: string }) {
       {!meg?.mfa && (
         <p className="liten dempet" style={{ marginTop: 8 }}>
           For å sende fakturaer{meg?.plattformadmin ? " og bruke plattformen" : ""} må du være logget inn med passkey eller med kode
-          fra autentiseringsappen. Har du nettopp lagt til en av dem, logger du ut og inn igjen.
+          fra autentiseringsappen. En ny passkey gjelder med en gang. Har du nettopp slått på autentiseringsappen, logger du ut og inn
+          igjen med koden.
         </p>
       )}
     </div>

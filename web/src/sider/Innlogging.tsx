@@ -358,6 +358,10 @@ export function Innlogging() {
                 </div>
                 <div>
                   <span className="lbl">Steg 3</span>
+                  <span className="v">Legg til passkey eller autentiseringsapp</span>
+                </div>
+                <div>
+                  <span className="lbl">Steg 4</span>
                   <span className="v">{invitert ? "Ta imot invitasjonen" : "Vi godkjenner kontoen"}</span>
                 </div>
               </>
@@ -514,7 +518,7 @@ export function VenterPaaGodkjenning() {
   return (
     <EnkelBlankett
       navn="Ny konto"
-      nr="DEL 3"
+      nr="DEL 4"
       tittel={
         avvist ? "Kontoen er ikke godkjent" : invitert ? "Du er invitert" : velger && !mine.length ? "Fullfør registreringen" : "Kontoen venter på godkjenning"
       }

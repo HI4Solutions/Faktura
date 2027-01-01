@@ -247,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("EHF-sending via Recommand", () => {
 
   it("kan kobles fra", async () => {
     expect((await api("DELETE", `/api/org/${org}/ehf`)).status).toBe(204);
-    expect((await api("GET", `/api/org/${org}/ehf`)).data).toEqual({ tilkoblet: false });
+    expect((await api("GET", `/api/org/${org}/ehf`)).data).toMatchObject({ tilkoblet: false, konto: null });
     const antall = kall.length;
     await send(ehfKunde);
     expect(kall.length).toBe(antall);

@@ -91,10 +91,15 @@ export async function loggInnMedPasskey() {
   }
 }
 
+// Legger til en passkey for kontoen. Serveren logger inn med den med en gang (tokenet med kravet
+// «passkey»), så innloggingen regnes som totrinnsbekreftelse uten å logge ut og inn igjen. Går
+// det ikke, er passkeyen lagt til likevel, og den brukes neste gang.
 export async function leggTilPasskey(navn: string) {
   const start = await api("POST", "/passkeys/registrering/start");
   const svar = await utenAvbrudd(() => startRegistration({ optionsJSON: start.valg }));
-  return api("POST", "/passkeys/registrering/fullfor", { utfordring_id: start.utfordring_id, svar, navn });
+  const ny = await api("POST", "/passkeys/registrering/fullfor", { utfordring_id: start.utfordring_id, svar, navn });
+  if (ny?.token) await signInWithCustomToken(await hentAuth(), ny.token).catch((e) => console.error("Innloggingen med den nye passkeyen feilet", e));
+  return ny;
 }
 
 export function foreslattNavn() {

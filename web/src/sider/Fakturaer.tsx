@@ -416,7 +416,16 @@ export function Fakturatabell({ rader, klikk, kopier, betaling }: { rader: any[]
                 <span className="linje">
                   <span className="under">
                     {f.fakturanummer ? `Nr. ${f.fakturanummer}` : "Utkast"}
-                    {f.type === "kreditnota" ? " · kreditnota" : f.forfallsdato ? ` · forfall ${dato(f.forfallsdato)}` : ""}
+                    {f.type === "kreditnota" ? (
+                      " · kreditnota"
+                    ) : f.forfallsdato ? (
+                      <>
+                        {" · "}
+                        <span>forfall {dato(f.forfallsdato)}</span>
+                      </>
+                    ) : (
+                      ""
+                    )}
                   </span>
                   <span className={`merke ${m.klasse}`}>{m.tekst}</span>
                 </span>
@@ -424,7 +433,7 @@ export function Fakturatabell({ rader, klikk, kopier, betaling }: { rader: any[]
             );
             // Knappene ligger ved siden av raden (ikke inni).
             return knapper ? (
-              <div key={f.id} className="liste-rad-ramme">
+              <div key={f.id} className="liste-rad-ramme faktura-rad">
                 {rad}
                 {medBetal && (betalKnapp(f) ?? tom)}
                 {kopier && (kopiKnapp(f) ?? tom)}

@@ -1,6 +1,7 @@
-// Recommand (Peppol-aksesspunkt): hver organisasjon har sin egen konto og API-nøkkel
-// (Basic auth: nøkkel-ID og hemmelighet). Se https://docs.recommand.eu og kildekoden i
-// github.com/brbxai/recommand-peppol (api/send-document.ts, api/companies, api/documents).
+// Recommand (Peppol-aksesspunkt): organisasjonen bruker sin egen konto og API-nøkkel, eller den
+// felles kontoen (ehfFelles.ts), der hver organisasjon er et eget selskap (Basic auth: nøkkel-ID og
+// hemmelighet). Se https://docs.recommand.eu og kildekoden i github.com/brbxai/recommand-peppol
+// (api/send-document.ts, api/companies, api/documents).
 // Mottak (ehfMottak.ts): innboksen (dokumentene som ikke er merket som lest), dokumentet med
 // EHF-fila og det tolkede innholdet, PDF-en, og «merk som lest», som tar det ut av innboksen.
 import { config } from "./config.js";
@@ -173,4 +174,45 @@ export async function hentPdf(n: RecommandNokkel, teamId: string, dokumentId: st
 export async function settMottak(n: RecommandNokkel, selskapId: string, paa: boolean): Promise<RecommandSelskap> {
   const data = await kall(n, "PUT", `/companies/${encodeURIComponent(selskapId)}`, { isSmpRecipient: paa });
   return data?.company ?? data;
+}
+
+// --- Den felles kontoen (ehfFelles.ts) ---------------------------------------------------
+
+// Selskapene på kontoen nøkkelen hører til (sjekker nøkkelen når den legges inn).
+export async function listSelskaper(n: RecommandNokkel): Promise<RecommandSelskap[]> {
+  const data = await kall(n, "GET", "/companies");
+  return data?.companies ?? [];
+}
+
+export async function hentSelskap(n: RecommandNokkel, selskapId: string): Promise<RecommandSelskap> {
+  const data = await kall(n, "GET", `/companies/${encodeURIComponent(selskapId)}`);
+  return data?.company ?? data;
+}
+
+export type NyttSelskap = {
+  name: string;
+  address: string;
+  postalCode: string;
+  city: string;
+  country: string;
+  enterpriseNumberScheme: "0192";
+  enterpriseNumber: string;
+  vatNumber: string | null;
+  email: string | null;
+  phone: string | null;
+  // Tar imot EHF: Recommand melder selskapet inn i Peppol-katalogen når ID-sjekken er godkjent.
+  isSmpRecipient: boolean;
+};
+
+// Lager selskapet på kontoen. Svaret har lenken til ID-sjekken: en som kan signere for selskapet
+// (etter Enhetsregisteret) viser legitimasjon der, og først da kan selskapet sende og ta imot.
+export async function lagSelskap(n: RecommandNokkel, s: NyttSelskap): Promise<{ selskap: RecommandSelskap; idSjekk: string | null }> {
+  const data = await kall(n, "POST", "/companies", s);
+  return { selskap: data?.company, idSjekk: data?.verificationUrl ?? null };
+}
+
+// En ny lenke til ID-sjekken (den forrige kan være brukt eller gått ut).
+export async function nyIdSjekk(n: RecommandNokkel, selskapId: string): Promise<string | null> {
+  const data = await kall(n, "POST", `/companies/${encodeURIComponent(selskapId)}/verify`);
+  return data?.verificationUrl ?? null;
 }

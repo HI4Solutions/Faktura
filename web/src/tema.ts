@@ -20,16 +20,24 @@ export function lesTema(): Tema {
 export function brukTema(t: Tema = lesTema()) {
   const mork = t === "mork" || (t === "system" && systemet().matches);
   document.documentElement.setAttribute("data-tema", mork ? "mork" : "lys");
-  document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", mork ? "dark" : "light");
+  // «only»: nettleseren skal ikke farge om siden selv (mørk modus i Samsung Internet og «Mørke
+  // nettsteder» i Chrome på Android), for appen har sitt eget mørke utseende.
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", mork ? "only dark" : "only light");
   oppdaterTemafarge();
 }
 
-// Fargen nettleseren bruker rundt siden (statuslinjen i Safari og på Android): som toppen av
-// siden, papir i lyst utseende og i blanketten (blankett.tsx), ellers nattblå.
+// Fargen nettleseren bruker rundt siden (statuslinjen i Safari og på Android, også i installert
+// app): som toppen av siden, papir i lyst utseende og i blanketten (blankett.tsx), ellers den
+// mørke toppen (--meny-bg i mørkt utseende), så statuslinjen og toppen har samme farge.
+// Låseskjermen (Applaas.tsx) er nattblå i begge utseendene.
 export function oppdaterTemafarge() {
   const rot = document.documentElement;
-  const lys = rot.classList.contains("blankett-side") || rot.getAttribute("data-tema") !== "mork";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", lys ? "#fcfcfd" : "#0d1530");
+  const farge = rot.classList.contains("laast")
+    ? "#0d1530"
+    : rot.classList.contains("blankett-side") || rot.getAttribute("data-tema") !== "mork"
+      ? "#fcfcfd"
+      : "#070b18";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", farge);
 }
 
 export function settTema(t: Tema) {

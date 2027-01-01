@@ -16,6 +16,7 @@ import { SlettOrganisasjon } from "../slettOrg";
 import { aarFraFilnavn, lesTrekktabellFil } from "../trekktabeller";
 import { SkattekortOppsett } from "./Skattekort";
 import { Publisering } from "./Publisering";
+import { EhfFelles } from "./EhfFelles";
 import { Innboks, useUlesteInnboks } from "./Innboks";
 
 type Org = {
@@ -191,7 +192,7 @@ export function Admin() {
         <h2 style={{ marginTop: 0 }}>Plattformen krever passkey</h2>
         <p>
           Plattformen kan bare brukes når du er logget inn med passkey eller med kode fra autentiseringsappen. Legg til en
-          passkey under Min konto, logg ut, og logg inn igjen med den.
+          passkey under Min konto: da er du logget inn med den med en gang.
         </p>
         <div className="knapper">
           <Link className="knapp primar" to="/innstillinger?fane=konto&del=innlogging">
@@ -1976,6 +1977,8 @@ function Drift({ apne }: { apne: (id: string) => void }) {
             </ul>
           )}
         </section>
+
+        <EhfFelles apne={apne} />
 
         <section className="kort">
           <h2>AI (Gemini)</h2>

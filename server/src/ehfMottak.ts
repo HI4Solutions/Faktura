@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { config } from "./config.js";
 import { alle, en, somSystem, type Db } from "./db.js";
 import { ehfKobling } from "./ehfSending.js";
+import { fellesNokkelAvvist, tellEhfFelles, UTILGJENGELIG } from "./ehfFelles.js";
 import { lagInnkommendePdf, type PdfInnkommende } from "./innkommendePdf.js";
 import { sendVarsel } from "./push.js";
 import {
@@ -177,6 +178,11 @@ export async function hentEhfMottak(orgId: string): Promise<{ hentet: number; ho
     dokumenter = await hentInnboks(k.nokkel, k.selskapId);
   } catch (e) {
     const f = e instanceof RecommandFeil ? e : new RecommandFeil((e as Error).message, 500);
+    if (k.felles && (f.status === 401 || f.status === 403)) {
+      // Den felles kontoen: gjelder alle, og vises under Plattform → EHF.
+      await fellesNokkelAvvist(f, { org_id: orgId });
+      return { hentet: 0, hoppet_over: 0 };
+    }
     const melding =
       f.status === 403
         ? "Recommand-nøkkelen har ikke lov til å lese dokumentene (exchange.documents.read). Lag en ny nøkkel med full tilgang og legg den inn under Innstillinger → Faktura → EHF."
@@ -193,6 +199,14 @@ export async function hentEhfMottak(orgId: string): Promise<{ hentet: number; ho
     throw e; // prøv igjen
   }
 
+  // På den felles kontoen er hver organisasjon et eget selskap. Innboksen er filtrert på selskapet,
+  // men et dokument til et annet selskap tas aldri inn (og merkes ikke som lest, så det står for det).
+  if (k.felles) {
+    const andre = dokumenter.filter((d) => d.companyId !== k.selskapId);
+    if (andre.length) logg("ERROR", "Innboksen på den felles EHF-kontoen ga dokumenter til et annet selskap; de er hoppet over", { org_id: orgId, antall: andre.length });
+    dokumenter = dokumenter.filter((d) => d.companyId === k.selskapId);
+  }
+
   let hentet = 0;
   let hoppetOver = 0;
   let feil: string | null = null;
@@ -205,7 +219,10 @@ export async function hentEhfMottak(orgId: string): Promise<{ hentet: number; ho
       continue;
     }
     try {
-      if (await hentEtDokument(orgId, k, d)) hentet++;
+      if (await hentEtDokument(orgId, k, d)) {
+        hentet++;
+        if (k.felles) await tellEhfFelles(orgId, d.id, "inn");
+      }
     } catch (e) {
       feil ??= `Kunne ikke hente dokumentet ${d.id}: ${(e as Error).message}`;
       logg("ERROR", "Kunne ikke hente innkommende EHF", { org_id: orgId, dokument_id: d.id, feil: (e as Error).message });
@@ -227,10 +244,15 @@ export async function hentEhfMottak(orgId: string): Promise<{ hentet: number; ho
 }
 
 // Henter og lagrer ett dokument. Usann: det var lagret fra før.
-async function hentEtDokument(orgId: string, k: { nokkel: RecommandNokkel; fra: number; orgNavn: string }, d: InnboksDokument): Promise<boolean> {
+async function hentEtDokument(
+  orgId: string,
+  k: { nokkel: RecommandNokkel; fra: number; orgNavn: string; felles: boolean; selskapId: string },
+  d: InnboksDokument,
+): Promise<boolean> {
   const finnes = await somSystem((db) => en(db, "select id from faktura.innkommende_fakturaer where org_id = $1 and dokument_id = $2", [orgId, d.id]));
   if (finnes) return false;
   const full = await hentMottatt(k.nokkel, d.id);
+  if (k.felles && full.companyId && full.companyId !== k.selskapId) throw new Error("Dokumentet hører til et annet selskap på den felles kontoen");
   const rad = tolkInnkommende({ ...d, ...full, type: d.type });
   const filer = await lagreFiler(orgId, k.orgNavn, { ...d, ...full }, k.nokkel, rad);
   const mottatt = d.createdAt ?? new Date().toISOString();
@@ -381,12 +403,16 @@ export async function endreEhfMottak(orgId: string) {
   } catch (e) {
     const f = e instanceof RecommandFeil ? e : new RecommandFeil((e as Error).message, 500);
     if (f.status === 0 || f.status >= 500) throw e;
+    // Den felles kontoen: plattformens nøkkel, så feilen er vår, ikke organisasjonens.
+    if (k.felles && (f.status === 401 || f.status === 403)) await fellesNokkelAvvist(f, { org_id: orgId });
     const melding =
-      f.status === 403
-        ? "Recommand-nøkkelen har ikke lov til å endre selskapet (exchange.companies.write). Lag en nøkkel med full tilgang, eller slå på mottak i Recommand selv."
-        : f.status === 401
-          ? "Recommand godtok ikke nøkkelen. Legg inn en ny."
-          : `Recommand: ${f.message}`;
+      k.felles && (f.status === 401 || f.status === 403)
+        ? UTILGJENGELIG
+        : f.status === 403
+          ? "Recommand-nøkkelen har ikke lov til å endre selskapet (exchange.companies.write). Lag en nøkkel med full tilgang, eller slå på mottak i Recommand selv."
+          : f.status === 401
+            ? "Recommand godtok ikke nøkkelen. Legg inn en ny."
+            : `Recommand: ${f.message}`;
     await sett({ mottak_status: "feil", mottak_feil: melding });
     logg("WARNING", "Kunne ikke endre mottaket hos Recommand", { org_id: orgId, status: f.status, feil: f.message });
   }

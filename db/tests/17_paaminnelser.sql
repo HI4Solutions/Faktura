@@ -44,7 +44,7 @@ select id as org2 from faktura.opprett_organisasjon('Annen AS', '974760673') \gs
 insert into faktura.produkter (org_id, navn, enhetspris, mva_sats) values (:'org2', 'Annet', 100, 25) returning id as annet \gset
 
 insert into faktura.paaminnelser (org_id, tekst, kunde_id, produkter, intervall, dag, neste_dato)
-values (:'org', '  Send strømfaktura til Kari  ', :'kari', array[:'strom']::uuid[], 'maaned', 1, '2027-01-01')
+values (:'org', '  Send strømfaktura til Kari  ', :'kari', array[:'strom']::uuid[], 'maaned', 1, faktura.i_dag() + 30)
 returning id as p1, tekst as p1_tekst, opprettet_av as p1_av, klokkeslett as p1_kl, hvem as p1_hvem \gset
 select test.er(:'p1_tekst', 'Send strømfaktura til Kari', 'teksten uten mellomrom rundt');
 select test.er(:'p1_av'::uuid, :'u'::uuid, 'den som lagde den');

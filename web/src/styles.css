@@ -24,7 +24,7 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: only light; /* only: se tema.ts */
   --bg: #f4f6fb;
   --flate: #ffffff;
   --flate-2: #f8f9fc;
@@ -73,7 +73,7 @@
 /* Mørkt utseende: valgt under Innstillinger, eller fra systemet («System»). Attributtet
    settes i index.html før siden tegnes, og av tema.ts når valget eller systemet endres. */
 :root[data-tema="mork"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --bg: #0b1020;
   --flate: #121a2e;
   --flate-2: #0f1628;
@@ -112,13 +112,18 @@ html, body { margin: 0; background: var(--bg); }
    ark), stoppet derfor over bunnen av skjermen og hoppet opp når man rullet. Bare 100lvh er
    riktig og ligger fast. I installert app plasseres disse elementene derfor fra toppen (se
    «Installert app» nederst): toppen på 100lvh, flyttet opp med sin egen høyde, eller høyden
-   100lvh. I nettleseren og på andre enheter gjelder vanlig bottom. */
+   100lvh. I nettleseren og på andre enheter gjelder vanlig bottom.
+   Bare på iOS (@supports (-webkit-touch-callout: none): det har bare Safari på iPhone og iPad).
+   På Android (Chrome og Samsung Internet) ligger statuslinjen utenfor siden, og 100lvh kan være
+   mer enn det som vises (stripa nederst i Chrome, se bunnmenyen), så der gjelder vanlig bottom. */
 @media (display-mode: standalone) {
-  /* Siden må også være minst like høy som skjermen. Er den kortere (som når låseskjermen er
-     alt som vises), tegner iOS ingenting under 100dvh, heller ikke faste elementer som går
-     dit, og det blir en stripe nederst. */
-  html { min-height: 100lvh; }
-  dialog::backdrop { bottom: auto; height: 100lvh; }
+  @supports (-webkit-touch-callout: none) {
+    /* Siden må også være minst like høy som skjermen. Er den kortere (som når låseskjermen er
+       alt som vises), tegner iOS ingenting under 100dvh, heller ikke faste elementer som går
+       dit, og det blir en stripe nederst. */
+    html { min-height: 100lvh; }
+    dialog::backdrop { bottom: auto; height: 100lvh; }
+  }
 }
 /* Låseskjermen dekker hele skjermen, og bunnen av den har én farge. Det iOS viser utenfor
    siden får fargen til body (body vinner over html), så begge får den samme fargen. */
@@ -321,9 +326,16 @@ strong { font-weight: 650; }
   .mobiltopp .plattform-knapp:focus-visible { box-shadow: 0 0 0 2px #7d9bff; }
   .mobiltopp .plattform-knapp .ulest-tall { box-shadow: 0 0 0 2px var(--meny-bg); }
 
+  /* Chrome på Android (fra versjon 135, med viewport-fit=cover) viser en stripe over
+     navigasjonslinja nederst som går bort når man ruller, og env(safe-area-inset-bottom) følger
+     den. Som i Chromes veiledning for kant til kant har menyen fast høyde etter den største
+     verdien (safe-area-max-inset-bottom) og flyttes med bottom, i stedet for at høyden endres mens
+     man ruller. Uten den største verdien (iOS, og Android uten kant til kant) er bottom 0 og
+     høyden som før. */
   .bunnmeny {
-    display: flex; align-items: stretch; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    display: flex; align-items: stretch; position: fixed; left: 0; right: 0; z-index: 30;
+    bottom: calc(env(safe-area-inset-bottom, 0px) - max(env(safe-area-max-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
+    padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + max(env(safe-area-max-inset-bottom, 0px), env(safe-area-inset-bottom, 0px))) max(6px, env(safe-area-inset-left));
     background: color-mix(in srgb, var(--flate) 90%, transparent);
     -webkit-backdrop-filter: saturate(1.8) blur(16px); backdrop-filter: saturate(1.8) blur(16px);
     border-top: 1px solid var(--kant);
@@ -882,6 +894,18 @@ td.kopier-celle .kopier { vertical-align: middle; }
   .kopier { width: 42px; height: 42px; }
   button.kopier { min-height: 42px; }
 }
+/* Smale telefoner (de fleste Galaxy-telefonene er 360–412 px brede, Galaxy Z Fold sammenbrettet
+   344, og med større tekst i Android zoomer Chrome siden så den blir enda smalere): knappene ved en
+   faktura i lista (registrer betaling og kopier) står over hverandre i stedet for ved siden av
+   hverandre, så navnet og forfallsdatoen får plass, og forfallsdatoen går på en ny linje i stedet
+   for å kuttes. */
+@media (max-width: 420px) {
+  .faktura-rad:has(> .kopier + .kopier) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; }
+  .faktura-rad:has(> .kopier + .kopier) > .liste-rad { grid-row: 1 / span 2; align-self: stretch; }
+  .faktura-rad:has(> .kopier + .kopier) > .kopier { grid-column: 2; width: 38px; height: 36px; min-height: 36px; margin: 0 6px 0 0; }
+  .faktura-rad .liste-rad .under { white-space: normal; }
+  .faktura-rad .liste-rad .under > span { white-space: nowrap; }
+}
 input.sok { max-width: 340px; margin-bottom: 14px; }
 
 /* --------------------------------------------------------------------------
@@ -910,6 +934,12 @@ input.sok { max-width: 340px; margin-bottom: 14px; }
   .rad { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
   .rad > .hel { grid-column: 1 / -1; }
   .rad > div { overflow-wrap: anywhere; }
+  /* Under 360 px (Galaxy Z Fold sammenbrettet, og telefoner med større tekst: Chrome på Android
+     zoomer siden etter tekststørrelsen) blir to felt ved siden av hverandre for smale for en dato
+     eller et org.nr., så feltene står under hverandre. */
+  @media (max-width: 359px) {
+    .rad { grid-template-columns: minmax(0, 1fr); }
+  }
   input.sok { max-width: none; }
 
   /* Oversikt */
@@ -1217,7 +1247,19 @@ tr.makstak-linje td { color: var(--ok); }
 .ehf-valg label.avkryss { margin: 0; }
 .ehf-valg label.avkryss .felt-hjelp { display: block; margin-top: 2px; }
 .ehf-valg .melding { margin: 0; }
-.ehf-valg .melding .spinner { vertical-align: -2px; margin-right: 6px; }
+.ehf-valg .melding .spinner { display: inline-block; vertical-align: -4px; margin-right: 6px; }
+/* Den felles EHF-kontoen: valgene før den slås på, ID-sjekken og bruken denne måneden. */
+.ehf-felles .ehf-valg { margin-top: 8px; }
+.ehf-kobling > .melding { max-width: 720px; }
+.ehf-kobling .melding .spinner { display: inline-block; vertical-align: -4px; margin-right: 6px; }
+.ehf-idsjekk { max-width: 720px; padding: 14px 16px; margin: 12px 0; border-radius: var(--radius-s); background: var(--advarsel-lys); border: 1px solid color-mix(in srgb, var(--advarsel) 25%, transparent); }
+.ehf-idsjekk > p { margin: 0 0 10px; }
+.ehf-idsjekk > p:last-child { margin: 10px 0 0; }
+.ehf-idsjekk .knapper { margin: 0; flex-wrap: wrap; }
+.ehf-bruk { margin: 0 0 12px; }
+@media (max-width: 560px) {
+  .ehf-idsjekk .knapper > .knapp, .ehf-idsjekk .knapper > button:not(.lenke) { flex: 1 1 100%; justify-content: center; }
+}
 
 /* Fakturaer → Innkommende (EHF fra leverandørene, sider/Innkommende.tsx) */
 .fakturafaner .ulest-tall { margin-left: 6px; animation: lyser 2.4s ease-in-out infinite; }
@@ -1467,6 +1509,19 @@ fieldset.modul-valg.kompakt label input { margin: 0 6px 0 0; }
 .admin-drift p { margin: 0; }
 /* Publisering til produksjon (Plattform → Drift, sider/Publisering.tsx): over hele bredden. */
 .admin-drift > .publisering { grid-column: 1 / -1; }
+/* Den felles EHF-kontoen (Plattform → Drift, sider/EhfFelles.tsx): over hele bredden. */
+.admin-drift > .ehf-felles-admin { grid-column: 1 / -1; }
+.ehf-felles-admin > p.dempet:first-of-type { margin-bottom: 12px; }
+.ehf-felles-admin h3 { margin: 20px 0 6px; font-size: 0.95rem; }
+.ehf-felles-nokkel .knapper { margin-top: 8px; }
+.ehf-felles-pris { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kant); }
+.ehf-felles-pris label { margin: 0; }
+.ehf-felles-pris .knapper { margin: 0; align-items: center; min-height: var(--knapp-hoyde, 42px); }
+.ehf-felles-pris > .felt-hjelp, .ehf-felles-pris > .melding { flex: 1 1 100%; margin: 0; }
+.felt-med-enhet { display: flex; align-items: center; gap: 8px; margin-top: var(--etikett-avstand, 5px); }
+.felt-med-enhet input { width: 7em; }
+.felt-med-enhet > span { font-weight: 400; white-space: nowrap; }
+.ehf-felles-maaned > p { margin: 10px 0 0; }
 .publisering > p.dempet:first-of-type { margin-bottom: 12px; }
 .publisering-versjoner { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px; margin-bottom: 14px; }
 .publisering-versjon { min-width: 0; padding: 10px 14px; border: 1px solid var(--kant); border-radius: var(--radius-s); background: var(--flate-2); }
@@ -2522,23 +2577,26 @@ table.bemanning { width: max-content; min-width: 100%; border-collapse: separate
 }
 
 /* --------------------------------------------------------------------------
-   Installert app (iOS 26, se øverst): det som står fast nederst, plasseres fra toppen med
-   100lvh (bunnen av skjermen), ikke med bottom, så det ikke flytter seg når man ruller.
+   Installert app på iPhone og iPad (iOS 26, se øverst): det som står fast nederst, plasseres fra
+   toppen med 100lvh (bunnen av skjermen), ikke med bottom, så det ikke flytter seg når man
+   ruller. Ikke på Android: der følger bottom det som vises.
    -------------------------------------------------------------------------- */
-@media (display-mode: standalone) {
-  .laas { bottom: auto; height: 100lvh; }
-  .bannere { bottom: auto; top: calc(100lvh - 16px - env(safe-area-inset-bottom)); translate: 0 -100%; }
-}
-@media (display-mode: standalone) and (max-width: 860px) {
-  .bunnmeny { bottom: auto; top: 100lvh; translate: 0 -100%; }
-  dialog.menyark { margin: 0 auto; top: 100lvh; bottom: auto; translate: 0 -100%; max-height: calc(100lvh - 24px - env(safe-area-inset-top)); }
-  dialog.menyark.soker { height: calc(100lvh - 24px - env(safe-area-inset-top)); }
-  .bannere { top: calc(100lvh - 76px - env(safe-area-inset-bottom)); }
-  .assistent-knapp { bottom: auto; top: calc(100lvh - 76px - env(safe-area-inset-bottom)); translate: 0 -100%; }
-}
-@media (display-mode: standalone) and (max-width: 700px) {
-  /* Arkene (dialogene) står på bunnen av skjermen */
-  dialog, dialog.assistent { margin: 0; top: 100lvh; bottom: auto; translate: 0 -100%; }
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .laas { bottom: auto; height: 100lvh; }
+    .bannere { bottom: auto; top: calc(100lvh - 16px - env(safe-area-inset-bottom)); translate: 0 -100%; }
+  }
+  @media (display-mode: standalone) and (max-width: 860px) {
+    .bunnmeny { bottom: auto; top: 100lvh; translate: 0 -100%; }
+    dialog.menyark { margin: 0 auto; top: 100lvh; bottom: auto; translate: 0 -100%; max-height: calc(100lvh - 24px - env(safe-area-inset-top)); }
+    dialog.menyark.soker { height: calc(100lvh - 24px - env(safe-area-inset-top)); }
+    .bannere { top: calc(100lvh - 76px - env(safe-area-inset-bottom)); }
+    .assistent-knapp { bottom: auto; top: calc(100lvh - 76px - env(safe-area-inset-bottom)); translate: 0 -100%; }
+  }
+  @media (display-mode: standalone) and (max-width: 700px) {
+    /* Arkene (dialogene) står på bunnen av skjermen */
+    dialog, dialog.assistent { margin: 0; top: 100lvh; bottom: auto; translate: 0 -100%; }
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -2616,9 +2674,11 @@ button.dock-knapp:hover:not(:disabled) { border-color: var(--kant); }
   html[data-dock] body:has(.side-dock) dialog:modal { right: var(--dock-width); max-width: calc(100% - var(--dock-width)); }
 }
 /* Installert app: fra toppen med 100lvh, som det andre nederst (se «Installert app» over). */
-@media screen and (display-mode: standalone) {
-  html[data-dock] body:has(.side-dock) .bannere,
-  html[data-dock] body:has(.side-dock) .assistent-knapp { bottom: auto; top: calc(100lvh - 16px - env(safe-area-inset-bottom)); }
+@supports (-webkit-touch-callout: none) {
+  @media screen and (display-mode: standalone) {
+    html[data-dock] body:has(.side-dock) .bannere,
+    html[data-dock] body:has(.side-dock) .assistent-knapp { bottom: auto; top: calc(100lvh - 16px - env(safe-area-inset-bottom)); }
+  }
 }
 @media print {
   .side-dock { display: none; }

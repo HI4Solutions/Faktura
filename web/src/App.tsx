@@ -11,6 +11,7 @@ import { Innlogging, VenterPaaGodkjenning } from "./sider/Innlogging";
 import { APP_STI } from "./appsti";
 import { BekreftEpost, BekreftLenke } from "./sider/Bekreftelse";
 import { forslagFraRegistrering, NyOrganisasjon } from "./sider/NyOrganisasjon";
+import { SikreKontoPort } from "./sider/SikreKonto";
 import { GodtaAvtaler } from "./avtaler";
 import { Oversikt } from "./sider/Oversikt";
 import { AnsattOversikt } from "./sider/AnsattOversikt";
@@ -831,21 +832,25 @@ function Sider() {
   if (!bruker.emailVerified) return <BekreftEpost epost={bruker.email ?? ""} loggUt={loggUt} />;
   if (!meg) return <div className="sentrert"><Laster /></div>;
   if (!meg.bruker.navn || meg.bruker.navn.trim().length < 2) return <OppgiNavn />;
-  // Nye kontoer venter på godkjenning fra Admin Konsoll (en invitasjon godkjenner kontoen).
-  if ((meg.bruker.status ?? "godkjent") !== "godkjent")
-    return (
-      <Routes>
-        <Route path="/invitasjon/:token" element={<div className="innhold frittstaende"><Invitasjon /></div>} />
-        <Route path="*" element={<VenterPaaGodkjenning />} />
-      </Routes>
-    );
+  // Del 3: passkey eller autentiseringsapp med en gang (SikreKonto.tsx), også for eldre kontoer
+  // uten, før venteskjermen og appen.
   return (
-    <Routes>
-      <Route path="/invitasjon/:token" element={<div className="innhold frittstaende"><Invitasjon /></div>} />
-      {/* Samtykkesiden for KI-assistentene (MCP): utenfor rammen, som innloggingen før den. */}
-      <Route path="/koble-til" element={<KobleTil />} />
-      <Route path="*" element={<Ramme />} />
-    </Routes>
+    <SikreKontoPort>
+      {/* Nye kontoer venter på godkjenning fra Admin Konsoll (en invitasjon godkjenner kontoen). */}
+      {(meg.bruker.status ?? "godkjent") !== "godkjent" ? (
+        <Routes>
+          <Route path="/invitasjon/:token" element={<div className="innhold frittstaende"><Invitasjon /></div>} />
+          <Route path="*" element={<VenterPaaGodkjenning />} />
+        </Routes>
+      ) : (
+        <Routes>
+          <Route path="/invitasjon/:token" element={<div className="innhold frittstaende"><Invitasjon /></div>} />
+          {/* Samtykkesiden for KI-assistentene (MCP): utenfor rammen, som innloggingen før den. */}
+          <Route path="/koble-til" element={<KobleTil />} />
+          <Route path="*" element={<Ramme />} />
+        </Routes>
+      )}
+    </SikreKontoPort>
   );
 }
 

@@ -44,6 +44,8 @@ describe.skipIf(!process.env.DATABASE_URL)("månedsavslutningen i appen", () => 
   const iDag = osloDag();
   const M = forrigeMaaned(iDag);
   const M1 = plussMnd(M, -1);
+  // Er forrige måned desember, står årsoppgjøret for året også på sjekklisten når det er bilag i året.
+  const desember = M.endsWith("-12");
   const sisteDag = (m: string) => {
     const [a, b] = m.split("-").map(Number) as [number, number];
     return `${m}-${String(new Date(Date.UTC(a, b, 0)).getUTCDate()).padStart(2, "0")}`;
@@ -134,7 +136,8 @@ describe.skipIf(!process.env.DATABASE_URL)("månedsavslutningen i appen", () => 
     const varsel = oppgaver.find((o) => o.type === "varsel") as Extract<Oppgave, { type: "varsel" }>;
     expect(varsel.varsel).toMatchObject({ hendelse: "regnskap", org_id: org, tittel: `Månedsavslutningen for ${perioden([M])}`, url: "/regnskap?fane=bilag" });
     expect(varsel.varsel.tekst).toBe(
-      `Bokført: ${bokfort.map((x: any) => x.bilagsnummer).join(" og ")}. Gjenstår: 1 bankpost er ikke ført; 1 utgift er ikke bokført; lønnskjøringen er ikke godkjent.`,
+      `Bokført: ${bokfort.map((x: any) => x.bilagsnummer).join(" og ")}. Gjenstår: 1 bankpost er ikke ført; 1 utgift er ikke bokført; lønnskjøringen er ikke godkjent` +
+        (desember ? `; årsoppgjøret for ${M.slice(0, 4)} er ikke bokført: skatten og disponeringen av årsresultatet, og så låses året.` : "."),
     );
     // Én gang: neste hjerteslag gjør ingenting.
     oppgaver.length = 0;
@@ -167,8 +170,9 @@ describe.skipIf(!process.env.DATABASE_URL)("månedsavslutningen i appen", () => 
       ["Lønnen", "Gjenstår"],
       ["Avskrivningene", "Ført"],
       ["Periodiseringene", "Ført"],
+      ...(desember ? [["Årsoppgjøret", "Gjenstår"]] : []),
     ]);
-    expect(r.merknad).toMatch(new RegExp(`^${perioden([M]).replace(/^./, (c) => c.toUpperCase())}: gikk av seg selv \\d{2}\\.\\d{2}\\.\\d{4} \\(bokført [AP]-\\d{4}-\\d+ og [AP]-\\d{4}-\\d+\\); 3 punkter gjenstår\\.$`));
+    expect(r.merknad).toMatch(new RegExp(`^${perioden([M]).replace(/^./, (c) => c.toUpperCase())}: gikk av seg selv \\d{2}\\.\\d{2}\\.\\d{4} \\(bokført [AP]-\\d{4}-\\d+ og [AP]-\\d{4}-\\d+\\); ${desember ? 4 : 3} punkter gjenstår\\.$`));
   });
 
   it("det som ikke er bokført fra før, stopper automatikken, og den kan slås av", async () => {

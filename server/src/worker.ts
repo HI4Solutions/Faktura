@@ -12,6 +12,7 @@ import { sjekkEhf } from "./peppol.js";
 import { ryddVedlegg, vedleggFiler } from "./vedlegg.js";
 import { oppdaterEhfKoblinger, sendSomEhf, sjekkEhfLevering } from "./ehfSending.js";
 import { endreEhfMottak, hentEhfMottak, planleggEhfMottak } from "./ehfMottak.js";
+import { forlatEhfFelles, nyIdSjekkEhfFelles, planleggEhfFelles, registrerEhfFelles, sjekkEhfFelles } from "./ehfFelles.js";
 import { fullforBankOkt, hentInnbetalinger, lagBankAdresse, planleggBankhenting, slettBankOkter } from "./bank.js";
 import { sendPaaminnelser } from "./paaminnelser.js";
 import { sendBursdager } from "./bursdager.js";
@@ -202,6 +203,10 @@ export async function kjorOppgave(o: Oppgave & { oppgave_id: string }) {
   if (o.type === "innboks-hent") return hentInnboksEpost(o);
   if (o.type === "ehf-mottak-hent") return void (await hentEhfMottak(o.org_id));
   if (o.type === "ehf-mottak-endre") return endreEhfMottak(o.org_id);
+  if (o.type === "ehf-felles-registrer") return registrerEhfFelles(o.org_id);
+  if (o.type === "ehf-felles-sjekk") return sjekkEhfFelles(o.org_id);
+  if (o.type === "ehf-felles-id-sjekk") return nyIdSjekkEhfFelles(o.org_id);
+  if (o.type === "ehf-felles-forlat") return forlatEhfFelles(o);
   if (o.type === "epostbekreftelse") return sendEpostbekreftelse(o);
   if (o.type === "invitasjon-epost") return sendInvitasjonsepost(o);
   return sendEpost(o);
@@ -792,6 +797,28 @@ export function lagWorker() {
     return c.json({ ok: true });
   });
 
+  // Den felles EHF-kontoen: innmeldingen, ID-sjekken og utmeldingen av mottaket.
+  app.post("/oppgaver/ehf-felles-registrer", async (c) => {
+    const o = z.object({ org_id: z.string().uuid() }).parse(await c.req.json());
+    await registrerEhfFelles(o.org_id);
+    return c.json({ ok: true });
+  });
+  app.post("/oppgaver/ehf-felles-sjekk", async (c) => {
+    const o = z.object({ org_id: z.string().uuid() }).parse(await c.req.json());
+    await sjekkEhfFelles(o.org_id);
+    return c.json({ ok: true });
+  });
+  app.post("/oppgaver/ehf-felles-id-sjekk", async (c) => {
+    const o = z.object({ org_id: z.string().uuid() }).parse(await c.req.json());
+    await nyIdSjekkEhfFelles(o.org_id);
+    return c.json({ ok: true });
+  });
+  app.post("/oppgaver/ehf-felles-forlat", async (c) => {
+    const o = z.object({ org_id: z.string().uuid(), selskap_id: z.string().min(1).max(200) }).parse(await c.req.json());
+    await forlatEhfFelles(o);
+    return c.json({ ok: true });
+  });
+
   // Rapportmodulen: rapporter på e-post til regnskapsføreren.
   app.post("/oppgaver/rapport-send", async (c) => {
     const o = z
@@ -838,6 +865,7 @@ export function lagWorker() {
     await planleggBankhenting().catch((e) => logg("ERROR", "Planlegging av bankhenting feilet", { feil: (e as Error).message }));
     await oppdaterEhf(10, { nye: true }).catch((e) => logg("ERROR", "EHF-oppslag for nye kunder feilet", { feil: (e as Error).message }));
     await planleggEhfMottak().catch((e) => logg("ERROR", "Planlegging av EHF-mottaket feilet", { feil: (e as Error).message }));
+    await planleggEhfFelles().catch((e) => logg("ERROR", "Sjekken av ID-sjekkene på den felles EHF-kontoen feilet", { feil: (e as Error).message }));
     await planleggTilgangssjekk().catch((e) => logg("ERROR", "Sjekk av tilgangene i Altinn feilet", { feil: (e as Error).message }));
     await planleggAmeldingssjekk().catch((e) => logg("ERROR", "Sjekk av a-meldingene feilet", { feil: (e as Error).message }));
     await planleggNavHenting().catch((e) => logg("ERROR", "Planlegging av hentingen fra NAV feilet", { feil: (e as Error).message }));

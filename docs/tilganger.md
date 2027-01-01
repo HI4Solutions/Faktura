@@ -62,7 +62,10 @@ legges i Secret Manager med skriptene (`scripts/maskinporten.sh` og `scripts/idp
    - Test sykepengene med en testperson fra Dolly. Tilgangen er gitt (19.10); se [NAV](#nav).
    - Legg på scopene for de andre inntektsmeldingene når de bygges. Se [NAV](#nav).
 8. [ ] **Enable Banking: partneravtale** før bankkoblingen tilbys andre bedrifter.
-9. [ ] **Recommand: mottak av EHF** når du har bestemt deg.
+9. [ ] **Recommand: den felles EHF-kontoen.** Lag kontoen til MedInnova AS hos Recommand, velg
+   abonnementet, og legg inn en API-nøkkel med Basic auth og full tilgang under Plattform → Drift →
+   «Den felles EHF-kontoen», på testflaten og i produksjon. Kvoten og prisen settes samme sted
+   (standard 50 EHF i måneden og 3 kr per EHF over). Se [ehf.md](ehf.md#den-felles-kontoen).
 10. [ ] **Regnskapsbyråer som fører for klienter (klientforhold)** når det blir aktuelt. Se
     [Regnskapsbyråer](#regnskapsbyråer-klientforhold).
 
@@ -246,7 +249,7 @@ tilgangspakken for inntektsmeldingene.
 | Leverandør | Brukes til | Nå | Trengs for et komplett system |
 |---|---|---|---|
 | Enable Banking | kontoinformasjon og bankavstemming | Hver organisasjon har sin egen applikasjon og avtale, med egen nøkkel. Vilkårene lar bedrifter lese egne kontoer til Enable Banking varsler skriftlig. | En partneravtale for Admin Konsoll, med én applikasjon for alle kundene, før bankkoblingen tilbys bredt. Kontakt support.api@enablebanking.com eller info@enablebanking.com. Betalinger fra appen er en egen tjeneste med egen avtale. |
-| Recommand | EHF ut (Peppol) | Hver organisasjon har sin egen konto og API-nøkkel | Mottak av EHF (innkommende fakturaer) venter på avgjørelsen din og svaret fra Recommand |
+| Recommand | EHF ut og inn (Peppol) | Den felles kontoen (MedInnova AS' konto med én nøkkel; hver kunde er et eget selskap der og tar ID-sjekken én gang), eller kundens egen konto og API-nøkkel | Kontoen og nøkkelen til MedInnova AS, lagt inn under Plattform → Drift |
 | Idura | BankID-signering | Lisensen finnes | Brukes når elektronisk signering av PDF-ene bygges |
 
 ## Hos hver kunde
@@ -260,8 +263,10 @@ tilgangspakken for inntektsmeldingene.
   «Merverdiavgift» eller en regnskapsførerpakke for organisasjonen.
 - **Skattemeldingen:** Det samme gjelder senere, men med «Skatt næring».
 - **Årsregnskapet:** Det signeres i Altinn av daglig leder eller en annen med signaturrett.
-- **Bank og EHF:** Kunden har egen applikasjon hos Enable Banking og egen konto hos Recommand, til
-  partneravtalene er på plass.
+- **Bank:** Kunden har egen applikasjon hos Enable Banking, til partneravtalen er på plass.
+- **EHF:** På den felles kontoen tar én som kan signere for kunden (daglig leder, styreleder eller
+  prokurist), ID-sjekken hos Recommand én gang. Med en egen konto har kunden sin egen avtale med
+  Recommand.
 
 ## Bryterne i miljøene
 

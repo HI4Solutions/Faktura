@@ -113,8 +113,8 @@ type). Er det ingen eller flere, lages en ny. Det som er sendt med, skrives inn 
 ikke er med, står som de er, men adressen byttes samlet. Notater, makstak og referanser som er lagt
 inn i appen, røres ikke.
 
-**Sendingen** er som i appen: EHF når organisasjonen har koblet til Recommand og kunden kan ta imot,
-ellers e-post. `utsending` på fakturaen viser hvordan den gikk og hvordan det går med leveringen.
+**Sendingen** er som i appen: EHF når organisasjonen sender EHF (den felles kontoen når ID-sjekken er
+godkjent, eller en egen konto hos Recommand) og kunden kan ta imot, ellers e-post. `utsending` på fakturaen viser hvordan den gikk og hvordan det går med leveringen.
 
 ### Følge med på fakturaene
 
