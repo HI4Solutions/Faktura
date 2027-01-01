@@ -191,7 +191,7 @@ export function Admin() {
         <h2 style={{ marginTop: 0 }}>Plattformen krever passkey</h2>
         <p>
           Plattformen kan bare brukes når du er logget inn med passkey eller med kode fra autentiseringsappen. Legg til en
-          passkey under Min konto, logg ut, og logg inn igjen med den.
+          passkey under Min konto: da er du logget inn med den med en gang.
         </p>
         <div className="knapper">
           <Link className="knapp primar" to="/innstillinger?fane=konto&del=innlogging">

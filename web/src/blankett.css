@@ -230,6 +230,25 @@ html.blankett-side, html.blankett-side body { background: #e6eaf4; }
 .blankett .bl-enkel .invitasjoner button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 2px; font: 600 15px/1 var(--font-body); border: 1.5px solid var(--ink); background: var(--ink); color: #fff; white-space: nowrap; cursor: pointer; }
 .blankett .bl-enkel .invitasjoner button:hover:not(:disabled) { background: var(--ink-deep); border-color: var(--ink-deep); }
 .blankett .bl-enkel .invitasjoner button:disabled { opacity: 0.6; cursor: default; }
+/* Steget «Sikre kontoen» (SikreKonto.tsx): passkey og autentiseringsapp som to valg, som invitasjonene.
+   Autentiseringsappen (QR-koden og koden, Totrinn.tsx) foldes ut under valget. */
+.blankett .bl-enkel .sikring-valg { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-width: 640px; }
+.blankett .bl-enkel .sikring-valg li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; border: 1px solid var(--ink-line); background: var(--ink-wash); padding: 12px 14px; }
+.blankett .bl-enkel .sikring-valg .tekst { display: grid; gap: 3px; min-width: 0; flex: 1 1 260px; }
+.blankett .bl-enkel .sikring-valg .tekst strong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--type); font-weight: 600; }
+.blankett .bl-enkel .sikring-valg .tekst > span { color: var(--muted); font-size: 14px; }
+.blankett .bl-enkel .sikring-valg .merke { font: 600 10.5px/1 var(--font-body); letter-spacing: .07em; text-transform: uppercase; color: var(--ok); border: 1px solid currentColor; padding: 3px 6px; }
+.blankett .bl-enkel .sikring-valg li > button, .blankett .bl-enkel .sikring-valg .totrinn > button, .blankett .bl-enkel .sikring-valg .totrinn form > button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 2px; font: 600 15px/1 var(--font-body); border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink-deep); white-space: nowrap; cursor: pointer; box-shadow: none; }
+.blankett .bl-enkel .sikring-valg li > button.primar, .blankett .bl-enkel .sikring-valg .totrinn > button.primar, .blankett .bl-enkel .sikring-valg .totrinn form > button.primar { background: var(--ink); color: #fff; }
+.blankett .bl-enkel .sikring-valg li > button:hover:not(:disabled), .blankett .bl-enkel .sikring-valg .totrinn > button:hover:not(:disabled), .blankett .bl-enkel .sikring-valg .totrinn form > button:hover:not(:disabled) { background: var(--ink-wash); }
+.blankett .bl-enkel .sikring-valg li > button.primar:hover:not(:disabled), .blankett .bl-enkel .sikring-valg .totrinn > button.primar:hover:not(:disabled), .blankett .bl-enkel .sikring-valg .totrinn form > button.primar:hover:not(:disabled) { background: var(--ink-deep); border-color: var(--ink-deep); }
+.blankett .bl-enkel .sikring-valg li > button:disabled, .blankett .bl-enkel .sikring-valg .totrinn > button:disabled, .blankett .bl-enkel .sikring-valg .totrinn form > button:disabled { opacity: 0.6; cursor: default; }
+.blankett .bl-enkel .sikring-valg .app { flex-basis: 100%; }
+.blankett .bl-enkel .sikring-valg .totrinn, .blankett .bl-enkel .sikring-valg .totrinn form { display: grid; gap: 12px; justify-items: start; margin: 0; }
+.blankett .bl-enkel .sikring-valg .totrinn label { display: grid; gap: 4px; margin: 0; font: 500 14px/1.3 var(--font-body); color: var(--type); }
+.blankett .bl-enkel .sikring-valg .totrinn input { min-height: 44px; width: min(100%, 260px); padding: 0 10px; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--type); font: 500 17px var(--font-type); }
+.blankett .bl-enkel .sikring-valg .totrinn .qr { margin: 0; border: 1px solid var(--ink-line); border-radius: 0; }
+@media (max-width: 560px) { .blankett .bl-enkel .sikring-valg li > button { width: 100%; } }
 
 @media (min-width: 1100px) { .blankett .bl-topp .skjemakode { margin-right: auto; } }
 @media (max-width: 800px) { .blankett .skjemakode { display: none; } }

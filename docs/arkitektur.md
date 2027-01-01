@@ -116,6 +116,15 @@ organisasjoner og kobles via `medlemmer` med en rolle.
   ser under Plattform → Plattformoversikt om en ny konto har bekreftet adressen og hvordan det gikk
   med den siste lenken, og kan sende en ny eller bekrefte adressen for brukeren (også i
   Identity Platform; hvem og når lagres) når hen vet at den er riktig
+- «Sikre kontoen» (del 3 av registreringen, `web/src/sider/SikreKonto.tsx`): når e-postadressen er
+  bekreftet, ber appen brukeren legge til en passkey (anbefalt) eller slå på autentiseringsappen
+  (TOTP i Identity Platform) med en gang, før venteskjermen og appen. En ny passkey logger brukeren
+  inn med den med en gang: API-et svarer med et Firebase custom token med kravet `passkey`, som
+  teller som totrinn (`server/src/passkey.ts`), så ingen trenger å logge ut og inn igjen.
+  Passkey-rutene er åpne for kontoer som venter på godkjenning (`APNE` i `server/src/kontoer.ts`).
+  Steget kommer for alle uten passkey som virker på adressen, eller autentiseringsapp, også eldre
+  kontoer og de inviterte, til de har lagt til en av dem eller valgt «Gjør det senere» (huskes på
+  enheten). Det samme ligger under Innstillinger → Min konto → Innlogging
   (`0105_epostbekreftelse.sql`, `server/src/epostbekreftelse.ts`)
 - `brukere.slettet_at` og statusen `slettet`: brukeren sletter sin egen konto under Innstillinger →
   Min konto → Slett kontoen (og mens kontoen venter på godkjenning), og bekrefter med

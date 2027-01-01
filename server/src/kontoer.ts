@@ -88,6 +88,10 @@ const APNE: [string, string][] = [
   // Også en konto som venter eller er avvist, kan slettes, og opplysningene om den lastes ned.
   ["DELETE", "/api/meg"],
   ["GET", "/api/meg/opplysninger"],
+  // Passkeyen legges til rett etter registreringen (del 3, SikreKonto.tsx), før kontoen er godkjent.
+  ["GET", "/api/passkeys"],
+  ["POST", "/api/passkeys/registrering/start"],
+  ["POST", "/api/passkeys/registrering/fullfor"],
 ];
 
 export const krevGodkjentKonto: MiddlewareHandler = async (c, next) => {
