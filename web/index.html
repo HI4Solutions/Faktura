@@ -29,8 +29,8 @@ function u(){try{
         var t = localStorage.getItem("faktura.tema");
         var mork = t === "mork" || (t !== "lys" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.setAttribute("data-tema", mork ? "mork" : "lys");
-        document.querySelector('meta[name="color-scheme"]').setAttribute("content", mork ? "dark" : "light");
-        document.querySelector('meta[name="theme-color"]').setAttribute("content", mork ? "#0d1530" : "#fcfcfd");
+        document.querySelector('meta[name="color-scheme"]').setAttribute("content", mork ? "only dark" : "only light");
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", mork ? "#070b18" : "#fcfcfd");
       } catch (e) {}
     </script>
     <title>Admin Konsoll</title>

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useKonto } from "./konto";
 import { LogoIkon } from "./Logo";
 import { erAvbrutt } from "./passkey";
+import { oppdaterTemafarge } from "./tema";
 import {
   biometriNavn,
   gjenopprettAutomatikk,
@@ -125,10 +126,15 @@ function Laaseskjerm({ laas, opplast }: { laas: Laas; opplast: (automatisk: bool
   opplastRef.current = opplast;
   const teller = useRef(0);
 
-  // Bakgrunnen bak låseskjermen (der iOS ikke tegner siden) får samme farge som den.
+  // Bakgrunnen bak låseskjermen (der iOS ikke tegner siden) får samme farge som den, og
+  // statuslinjen på Android (theme-color) er mørk som den, også i lyst utseende.
   useEffect(() => {
     document.documentElement.classList.add("laast");
-    return () => document.documentElement.classList.remove("laast");
+    oppdaterTemafarge();
+    return () => {
+      document.documentElement.classList.remove("laast");
+      oppdaterTemafarge();
+    };
   }, []);
 
   // Startes synkront fra trykket, så nettleseren regner forespørselen som brukerens egen.
